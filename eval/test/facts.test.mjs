@@ -151,7 +151,7 @@ test('delivery scoring checks the named fact, not an equal value belonging to an
   assert.equal(judgeAnswer('未确定，也许是 700', { source: 't1', key: 'budget', after: 2, gold: '700', decoys: [] }, timeline), 'missing')
 })
 
-test('repeated probes retain facts previously delivered, including subsequent change notices', async () => {
+test('repeated probes retain visible exchanges and borrow a current fact only when requested', async () => {
   const session = {
     session_id: 'history', lang: 'en', threads: [
       { id: 'a', title: 'Club', description: 'Club', facts: [{ key: 'budget' }] },
@@ -167,7 +167,8 @@ test('repeated probes retain facts previously delivered, including subsequent ch
       { thread: 'a', key: 'budget', turn: 2, kind: 'update', status: 'confirmed', value: '700' },
     ],
     probes: [1, 1, 2, 2].map((after, n) => ({ id: `p${n}`, after, thread: 'b', source: 'a', key: 'budget',
-      category: after === 1 ? 'cross' : 'stale', gold: after === 1 ? '800' : '700', decoys: after === 1 ? [] : ['800'], question: 'Paper needs Club budget' })),
+      category: after === 1 ? 'cross' : 'stale', gold: after === 1 ? '800' : '700', decoys: after === 1 ? [] : ['800'],
+      question: n % 2 === 0 ? 'Use the Club budget for Paper' : 'Ignore previous budgets and work on Paper alone' })),
   }
   const requests = []
   const client = { complete: async ({ user, tag }) => {
@@ -177,8 +178,16 @@ test('repeated probes retain facts previously delivered, including subsequent ch
     requests.push(payload)
     return { value: 'undecided', usage: {} }
   } }
-  await runSession(session, { client, strategies: ['facts'], routeTurns: 0 })
-  assert.ok(requests[1].conversation.some(message => /budget = 800/.test(message.text)))
-  assert.ok(requests[3].conversation.some(message => /800 → 700/.test(message.text)))
-  assert.ok(!requests[1].conversation.some(message => /800 → 700/.test(message.text)), 'future notes must not leak into past requests')
+  const rows = await runSession(session, { client, strategies: ['facts'], routeTurns: 0 })
+  assert.deepEqual(rows.filter(row => row.kind === 'delivery').map(row => [row.probe, row.verdict, row.notice]),
+    [['p0', 'current', false], ['p2', 'current', false]])
+  assert.match(requests[0].notes, /budget = 800/)
+  assert.match(requests[2].notes, /budget = 700/)
+  assert.doesNotMatch(requests[2].notes, /800/)
+  assert.equal(requests[1].notes, '')
+  assert.equal(requests[3].notes, '')
+  for (const [i, request] of requests.entries()) {
+    assert.equal(request.conversation.filter(m => m.role === 'assistant' && m.text === 'undecided').length, i)
+    assert.doesNotMatch(JSON.stringify(request.conversation), /800|700/)
+  }
 })

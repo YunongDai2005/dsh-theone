@@ -5,14 +5,14 @@ import fake from './fake-model.mjs'
 const session = { session_id: 'cache-test', threads: [{ id: 'long-topic-identifier-garden', title: 'Garden', description: 'Planning a garden' }],
   turns: [{ i: 0, text: 'Garden layout with a pond', gold: { thread: 'long-topic-identifier-garden' } },
     { i: 1, text: 'Garden layout with a wider path', gold: { thread: 'long-topic-identifier-garden' } }] }
-async function replay(options) {
+async function replay(options, input = session) {
   const requests = []
   const client = { model: 'fixture', async complete(request) {
     requests.push(request)
     return { value: await fake(request), calls: 1, latency_ms: 0, usage: { input: 10, output: 5, cached: 0 },
       usage_by_call: [{ input: 10, output: 5, cache_hit: 0 }] }
   } }
-  const rows = await routeSession(session, { client, mode: 'closed', ...options })
+  const rows = await routeSession(input, { client, mode: 'closed', ...options })
   return { requests, rows }
 }
 for (const variant of ['none', 'snapshot', 'compact', 'snapshot+compact']) {
@@ -20,17 +20,26 @@ for (const variant of ['none', 'snapshot', 'compact', 'snapshot+compact']) {
     const { requests, rows } = await replay({ variant })
     assert.ok(rows.every(row => row.variant === variant && !row.error))
     assert.ok(rows.every(row => row.pred === session.threads[0].id))
-    const wire = JSON.parse(requests[0].user)
-    assert.equal(wire.protocol === 'snapshot-v1', variant.includes('snapshot'))
-    assert.equal(requests[0].system.includes('compact-v1'), variant.includes('compact'))
-    assert.equal(requests[0].maxTokens, 2048, 'output budget is unchanged')
+    // A base snapshot could re-send a prior request or a withdrawn label.
+    // Product routing always supplies the mask, even when the set is empty.
+    assert.ok(requests.length > 0)
+    for (const request of requests) {
+      const wire = JSON.parse(request.user)
+      assert.equal(wire.protocol, undefined)
+      assert.equal(wire.snapshot, undefined)
+      assert.deepEqual(wire.recent, [])
+      assert.equal(request.system.includes('compact-v1'), variant.includes('compact'))
+      assert.equal(request.maxTokens, 2048, 'output budget is unchanged')
+    }
   })
 }
 test('unspecified/none variant and absent salt preserve every request byte; salt covers routing, recheck and cards', async () => {
   const baseline = await replay({}), explicit = await replay({ variant: 'none', cacheSalt: undefined })
   const sent = requests => requests.map(({ system, user, maxTokens, override }) => ({ system, user, maxTokens, override }))
   assert.deepEqual(sent(explicit.requests), sent(baseline.requests))
-  const salted = await replay({ variant: 'snapshot+compact', cacheSalt: 'isolated-run', mode: 'open', cards: true })
+  // Give CREATE an unrelated existing topic to rule out. Empty catalogs skip classification.
+  const salted = await replay({ variant: 'snapshot+compact', cacheSalt: 'isolated-run', cards: true },
+    { ...session, threads: [{ id: 'unrelated', title: 'French lessons', description: 'Pronunciation' }] })
   assert.ok(salted.requests.length >= 3)
   assert.ok(salted.requests.every(r => r.system.startsWith('[cache-salt:"isolated-run"]\n')))
   assert.ok(salted.requests.some(r => r.maxTokens === 8192 && r.override?.thinking === null))

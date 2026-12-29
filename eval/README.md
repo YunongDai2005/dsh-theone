@@ -111,6 +111,8 @@ Each line of `sessions.jsonl` is one session:
 
 Needs the repository dependencies, a supported DSH Node.js runtime, and Python 3.10+. Build `dist/` with `npm.cmd run build` before a product replay.
 
+For the complete `npm run eval:test` suite, put Python 3.14 or newer on `PATH` as `python3`. The compressed DSH session fixture uses the standard library’s `compression.zstd` module.
+
 ```powershell
 # Windows PowerShell; on macOS/Linux use: export DEEPSEEK_API_KEY=sk-...
 $env:DEEPSEEK_API_KEY = "sk-..."
@@ -152,7 +154,13 @@ product's gateway, `HistoryCatalog.candidates`, second look, catalog review page
 `trace` (candidates, initial decision, recheck reason, review pages, automatic settlement, final route),
 `call_details` (logical calls), and `usage_by_call` (physical transport attempts with layer, input/cache-hit/output
 tokens and duration). Card calls (`--cards`) and correction-learning calls have separate `card_usage`
-and `auxiliary_usage`; the scorer includes them in total cost without changing routing latency.
+and `auxiliary_usage`. The scorer includes them in total cost without changing routing latency.
+
+From 0.6.0, an empty catalog can accept a self-contained first request without a classifier call.
+Use a populated catalog to exercise classification and rechecks. The product supplies a topic mask
+on each decision. In that path, `snapshot` uses the normal request and `snapshot+compact` uses
+`compact` so a cached base cannot replay a previous message or withdrawn label. The `variant` field
+records the requested configuration. It does not establish which bytes reached the model.
 
 This is a controlled routing replay, not an end-to-end Worker benchmark. Each message arrives after
 the prior turn and correction learning finish. No host profile is loaded; the catalog is the supplied
@@ -245,9 +253,10 @@ turn, about one fact of topic A. Probe categories:
 | `facts` | B's history and what TheOne's shared facts deliver |
 | `oracle` | B's history and the true value |
 
-For `facts`, `run-facts.mjs` runs TheOne's code from `dist/`: the extractor after every turn (its
-prompt, payload, evidence checks and version guards), the candidates offered to routing, the router's
-`imports`, the delivery checks and version notices, and the briefing text a Worker would receive.
+For `facts`, `run-facts.mjs` uses the extractor, candidate selection, import checks and briefing
+builder from `dist/`. A request has to ask for an identifiable field to make that field eligible.
+The router receives the field name and source label. An eligible import supplies the current value
+for that probe only.
 Topics follow the gold labels, so routing mistakes do not blur the comparison. Routing is measured on
 its own: each probe and a sample of turns is routed with and without the facts offered.
 
@@ -267,8 +276,9 @@ a proposal, "undecided", something else), the context tokens each strategy used,
 | `proposals_shared` | proposal/rejection probes and actual imports were measured; no delivered value was only proposed for that fact (values found nowhere in the thread are reported as `unknown`) |
 | `routing_unchanged` | under 2% changed, routing accuracy does not fall, and under 1% of routing requests fail |
 
-Each strategy retains its own earlier probe answers and reference notes, including changes, so
-repeated probes exercise the same remembered facts as a live Worker. Delivery scoring matches the source
+Each strategy retains its own earlier probe questions and visible answers. The `facts` strategy
+discards the temporary briefing after each probe. A later change to the source sends no automatic
+update. The `summary` and `oracle` baselines keep their earlier notes. Delivery scoring matches the source
 topic and, where the extractor's name matches one, the fact's name; otherwise all of that topic's facts. Missing pairs, duplicate answers or failed extraction/session
 requests block release; the scorer exits with status 1 until all gates pass. Dry runs use a fake model
 and only validate the pipeline, not the release quality of a real model.

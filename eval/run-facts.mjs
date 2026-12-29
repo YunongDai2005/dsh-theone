@@ -100,8 +100,8 @@ export async function runSession(session, { client, strategies = STRATEGIES, rou
     const withFacts = strategies.includes('facts')
     const events = new Map(session.threads.map(thread => [thread.id, []]))
     const chat = []
-    // Each strategy keeps its own probe replies and reference messages, just as a live Worker does.
-    // Keeping only the original turns would acknowledge a delivery and then forget it at the next probe.
+    // Keep the visible exchange. A scoped fact briefing belongs to one turn,
+    // just as referenceHistory omits the original note on a later worker call.
     const histories = new Map(strategies.map(strategy => [strategy, new Map()]))
     const probes = new Map()
     for (const probe of session.probes ?? []) probes.set(probe.after, [...probes.get(probe.after) ?? [], probe])
@@ -162,7 +162,7 @@ export async function runSession(session, { client, strategies = STRATEGIES, rou
         const answer = await client.complete({ system: ANSWER_SYSTEM, user: JSON.stringify({ ...context, question: probe.question }), maxTokens: 200, details: true, tag: `answer:${probe.id}:${strategy}` })
         const text = String(answer.value).trim()
         history.set(historyKey, [...previous,
-          ...(context.notes ? [{ seq: probeSeq, role: 'user', text: context.notes }] : []),
+          ...(context.notes && strategy !== 'facts' ? [{ seq: probeSeq, role: 'user', text: context.notes }] : []),
           { seq: probeSeq, role: 'user', text: probe.question }, { seq: probeSeq, role: 'assistant', text }])
         spent.answer += answer.usage?.input ?? 0
         rows.push({ kind: 'answer', session_id: id, lang: session.lang, probe: probe.id, category: probe.category, strategy, at: probe.after, gold: probe.gold,

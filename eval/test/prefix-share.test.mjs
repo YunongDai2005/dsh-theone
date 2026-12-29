@@ -14,22 +14,23 @@ test('prefix measurement uses the best earlier request in the same session, with
   assert.equal(prefix.estimateTokens('中文中文中文abcd'), 5)
 })
 
-test('gold replay builds topics after their first message and keeps the real descriptor and recent window', () => {
+test('gold replay builds topics locally and sends only labels and matching cues', () => {
   assert.equal(typeof prefix.replayRequests, 'function')
   const session = { session_id: 's', lang: 'en', threads: [{ id: 'a', title: 'Catalog A', description: 'known' }],
     turns: Array.from({ length: 15 }, (_, i) => ({ i, text: i ? `alpha message ${i}` : 'first alpha request', gold: { thread: 'a' } })) }
   const open = prefix.replayRequests(session, { mode: 'open' })
   assert.deepEqual(open[0].payload.contexts, [])
   assert.equal(open[1].payload.contexts[0].title, 'first alpha request')
-  assert.equal(open[1].payload.contexts[0].summary, 'first alpha request')
+  assert.equal(open[1].payload.contexts[0].summary, '')
   const last = open[14].payload
-  const state = last.states?.[0] ?? last.contexts[0]
-  assert.equal(state.lastState, 'alpha message 13')
-  assert.equal(last.recent.length, 12)
-  assert.equal(last.recent[0].text, 'alpha message 2')
+  assert.equal(last.text, 'alpha message 14')
+  assert.ok(last.contexts[0].keywords.includes('alpha'))
+  assert.deepEqual(last.recent, [])
+  assert.doesNotMatch(JSON.stringify(last), /lastState|alpha message 13/)
   const closed = prefix.replayRequests(session, { mode: 'closed' })
   assert.equal(closed[0].payload.contexts[0].title, 'Catalog A')
-  assert.equal(closed[0].payload.contexts[0].summary, 'known')
+  assert.equal(closed[0].payload.contexts[0].summary, '')
+  assert.doesNotMatch(JSON.stringify(closed[0].payload), /known/)
   assert.equal(closed[0].request, closed[0].system + JSON.stringify(closed[0].payload))
 })
 
