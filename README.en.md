@@ -4,7 +4,7 @@
   </picture>
 </h1>
 
-<p align="center"><b>TheOne routes conversations in DeepSeek Harness.</b><br>Stay in one chat. Ask a side question, pick up a draft or switch projects without choosing a conversation or folder.</p>
+<p align="center"><b>TheOne routes conversations in DeepSeek Harness (DSH).</b><br>Stay in one chat. Ask a side question, pick up a draft or switch topics without choosing a conversation or folder.</p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-theone"><img alt="npm" src="https://img.shields.io/npm/v/dsh-theone?color=a75b1e&label=npm"></a>
@@ -48,6 +48,10 @@ If you work on one thing at a time and keep few chats, you don't need it.
 - “What if the hotel is 380 a night?” returns to the trip. You have 4,860 yuan left.
 
 These are example replies. TheOne selects a conversation. DSH provides the model, tools and approvals. If an operation could affect the wrong file, you can confirm its target in chat.
+
+**Following up or resuming?** While planning the trip, ask how to spell “latte”. “How do you pronounce it?” follows the spelling answer. “Continue planning the trip” takes you back to the itinerary, even after several follow-ups.
+
+**Did you mean the other one?** After checking the IDs of a flower shop and a coffee shop, ask “What’s the ID of the shop we just checked? Just the ID.” If only one other shop fits, “I meant the other shop” switches to it and keeps the ID-only instruction. With several possible matches, name the shop.
 
 ## Optional topic view
 
@@ -98,11 +102,18 @@ Each matter has its own DSH session. TheOne first chooses where to answer, then 
   <img alt="How TheOne works: you talk in main chat, the router sends each message to its topic's own session, and answers come back to main chat" src="https://raw.githubusercontent.com/YunongDai2005/dsh-theone/main/docs/images/theone-how-it-works-en-dark.svg" width="100%">
 </picture>
 
-<picture>
-  <img alt="InterleaveBench dev set, 40 conversations, starting with no topics: TheOne 0.3.38 routes 96.3% correctly, all in one session 44.5%, keyword search 39.9%, new topic each message 9.8%" src="https://raw.githubusercontent.com/YunongDai2005/dsh-theone/main/docs/images/theone-benchmark-en-dark.svg" width="100%">
-</picture>
+## Performance in 0.6.0
 
-The chart reports **historical results for 0.3.38**. Routing inputs and defaults have changed. The chart does not measure the current build. See the [evaluation data and scripts](https://github.com/YunongDai2005/dsh-theone/tree/main/eval).
+We ran four scripted conversations in DSH `0.4.0-rc.1` Web with `deepseek-v4.1-flash` on OpenCode Go. They covered separate budgets, store files, inventory and ticketing, and travel and leave requests. Of 25 common inputs, 23 finished faster on average. Two budget follow-ups took longer.
+
+| Mean per message | 0.5.0 | 0.6.0 | Reduction |
+| --- | ---: | ---: | ---: |
+| Enter to first visible answer text | 12.62 s | 6.14 s | 51.4% |
+| Enter to completed reply | 13.02 s | 6.32 s | 51.5% |
+| Model requests including background work | 5.51 | 2.16 | 60.8% |
+| Total tokens including cached input and reasoning | 27,445 | 15,371 | 44.0% |
+
+The two runs took place at different times. We averaged four trials per input on 0.5.0 and one to four on 0.6.0, then weighted the 25 inputs equally. Token counts use only turns with complete usage reports. Model load, caching and answer length affect the results. See also the [historical routing evaluation](https://github.com/YunongDai2005/dsh-theone/blob/main/docs/guide.md#how-well-does-it-route).
 
 ## FAQ
 
@@ -124,15 +135,16 @@ No. Organising old chats needs your consent first, and it only reads. Uninstall 
 **Can I use it from my phone?**<br>
 Yes, experimentally: bind WeChat, Telegram or iMessage in TheOne's settings, and messages from your phone are routed and worked on just like typing in main chat, with replies sent back. Your computer and DSH need to be running. See [from your phone](https://github.com/YunongDai2005/dsh-theone/blob/main/docs/guide.md#from-your-phone-experimental).
 
-**It says the version is too new?**<br>
-DSH installs npm versions only once they are 24 hours old; that is its safety rule, not an error. Wait a day, or install from `https://github.com/YunongDai2005/dsh-theone` right away. If TheOne doesn't appear after installing, restart DSH.
+**Why is an npm release missing from the update menu?**<br>
+For npm installations, TheOne’s updater waits 24 hours after publication. If the plugin manager still shows an older build, enter `dsh-theone@0.6.0` to look up that version. If the installer reports that the release is too new, try again when its waiting period ends. Restart DSH if TheOne doesn’t appear after installation.
 
 **How do I report a problem?**<br>
 Use Feedback at the bottom of Topic workspaces: it includes the version and diagnostics (no chat content), and you see everything before it is sent. Or email [theone@yulid.org](mailto:theone@yulid.org).
 
 ## Recent changes
 
-**Unreleased build**　Start typing immediately. Importing chats and showing topic bubbles are optional. Cross-topic requests borrow specific details. The published 0.5.0 package still has the earlier behavior.
+[**0.6.0**](https://github.com/YunongDai2005/dsh-theone/releases/tag/v0.6.0) opens straight into main chat. Organizing previous chats and showing topic bubbles are optional. Follow up on the last reply, resume an interrupted task or reuse a particular date, amount or format in a new draft. Keep the same DSH profile when updating to retain existing topics.
+
 Version 0.5.0 supports DSH 0.4.0-rc.1. Switch models in main chat and continue an existing topic with its progress intact. Main chat shows results from topic-specific tools and recognizes multiple project folders in one workspace. With history indexing enabled, routing can find older topics through DSH's new search service.
 
 Version 0.4.7 restores tool calls on newer DSH hosts, shows the saved progress in main chat, and adds a four-page tour for new and returning users.

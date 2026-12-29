@@ -22,6 +22,7 @@ A fresh installation hides background sessions, bubbles and routing notices. Rig
 **Where the message goes**
 
 - “Make it more casual” revises the most recent draft. After a quick question about coffee, asking about the hotel can resume your trip. Begin with “New topic, …” for a clean session.
+- “The shop we just checked” refers to the last reply you saw in main chat. Even after several follow-ups to a side question, “continue” can resume the interrupted task. A background task finishing later does not change the focus. Explicit replies, manual selections, pending questions and approvals have their own handling.
 - When classification is needed, the routing model receives your message, short candidate labels and matching cues. It may review the decision. The first self-contained question in an empty directory, clear follow-ups, explicit replies and returns such as “Back to the bookshop, …” with a unique name can skip classification. A service failure falls back to local rules. A self-contained request with no clear match can start separately. `THEONE_ROUTER_MODE=rules` turns off model classification. DSH still uses a model for answers.
 - “Wrong topic” or “Keep that separate” corrects a previous message. “I meant the bookshop” works when there is one match. That correction and “Keep that separate” apply to the previous turn only. They do not train a rule for future questions. TheOne lists earlier actions without automatically repeating or undoing them.
 
