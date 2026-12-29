@@ -655,3 +655,23 @@ test('a spoken correction after actual edits stays read-only even when the next 
     assert.equal(app.prompts.length, 0)
   } finally { await app.close() }
 })
+
+test('resolving the other subject does not authorize a second edit on that subject', async () => {
+  const app = await fixture()
+  try {
+    const store = app.ctx.theone.store
+    store.seed(['春季', '夏季'].map((name, i) => ({
+      id: 'log-' + i, title: name + '观察日志', summary: '', lastState: '', entities: [], keywords: [],
+    })))
+    const original = await ask(app.gateway, '回到春季观察日志，整理一下笔记。')
+    assert.equal(store.route(original.input.id)?.decision.contextId, 'log-0')
+    assert.deepEqual(app.edits, [app.workerId('log-0'), app.workerId('log-0')])
+    const fixed = await ask(app.gateway, '我说的是另一本观察日志。')
+    const move = store.route(fixed.input.id)!.decision
+    assert.equal(move.contextId, 'log-1')
+    assert.equal(move.correctionOf, original.input.id)
+    assert.equal(move.resolvedAlternative, true)
+    assert.deepEqual(app.edits, [app.workerId('log-0'), app.workerId('log-0')])
+    assert.match(JSON.stringify(app.model.requests.at(-1)?.messages), /不要重复执行/)
+  } finally { await app.close() }
+})

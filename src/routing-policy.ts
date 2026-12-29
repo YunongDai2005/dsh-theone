@@ -71,6 +71,23 @@ export function spokenCorrection(text: string): string | undefined {
   return match ? text.slice(match[0].length).trim() : undefined
 }
 
+/** The noun after a demonstrative and its measure word, or a relative clause. */
+export function pointedSubject(question: string): string | undefined {
+  return /[那这]一?\p{Script=Han}([\p{Script=Han}a-z0-9_-]{1,32}?)的/iu.exec(question)?.[1]
+    ?? /\b(?:the|that) ([\w-]+) (?:we|you|I) (?:just )?(?:discussed|mentioned|saw|read|checked)\b/i.exec(question)?.[1]
+}
+
+// In "the other X" the noun comes from the user, never a list of supported
+// objects. An omitted noun needs an explicit antecedent in the original question.
+function alternativeSubject(hint: string, question: string): string | undefined {
+  const zh = /^另(?:外)?一\p{Script=Han}([\p{Script=Han}a-z0-9_-]*)$/u.exec(hint)
+  if (zh) return zh[1] || pointedSubject(question) || ''
+  const en = /^other(?: (.+))?$/i.exec(hint)
+  if (!en) return
+  if (en[1] && en[1] !== 'one') return en[1]
+  return pointedSubject(question) || ''
+}
+
 // Correct the preceding question only with a clear object and exactly one match.
 // Ordinary clarifications (“我说的是颜色”, “再改一下标题”) continue normally.
 export function directCorrection(text: string, previous: { id: string; text: string; contextId: string },
@@ -80,14 +97,21 @@ export function directCorrection(text: string, previous: { id: string; text: str
     return { ...newIndependentTopic(previous.text, contexts, 'correction'), correctionOf: previous.id }
   const hint = /^(?:不对[，,\s]*)?(?:我(?:说|指)的是|I meant (?:the )?)([^，,。！？\n]{2,28})$/i.exec(input)?.[1]?.trim().toLowerCase()
   if (!hint) return
-  const other = /^(?:另|另外)一(?:家|个|份|封|张|座)(店|商店|网站|项目|网页|文档|合同|报价|邮件|海报|城市)$/u.exec(hint)
-  const name = other?.[1] ?? hint.replace(/[「」“”"']/gu, '')
+  const subject = alternativeSubject(hint, previous.text)
+  const other = subject !== undefined
+  const name = (subject ?? hint).replace(/[「」“”"']/gu, '').toLowerCase()
   if (!name || (!other && name.length < 2)) return
-  const matches = contexts.filter(topic => [topic.title, topic.label, topic.project].some(value => value?.toLowerCase().includes(name)))
+  const matches = contexts.filter(topic => [topic.title, topic.label, topic.project, ...(other ? topic.entities : [])].some(value => {
+    if (!value) return false
+    const heading = value.toLowerCase()
+    if (!other || !/^[a-z0-9_-]+$/i.test(name)) return heading.includes(name)
+    return heading.split(/[^a-z0-9_-]+/).includes(name)
+  }))
   if (other && !matches.some(topic => topic.id === previous.contextId)) return
   if (!other && matches.some(topic => topic.id === previous.contextId)) return
   const candidates = matches.filter(topic => topic.id !== previous.contextId)
-  if (candidates.length === 1) return { action: 'MOUNT', contextId: candidates[0].id, correctionOf: previous.id, reason: 'correction' }
+  if (candidates.length === 1) return { action: 'MOUNT', contextId: candidates[0].id, correctionOf: previous.id,
+    ...(other ? { resolvedAlternative: true } : {}), reason: 'correction' }
 }
 
 const FILLER = new Set(['这个', '那个', '一下', '帮我', '可以', '什么', '怎么', '我们', '你们', '现在', '然后', '还有', '这是', '那是', '是不是', 'the', 'and', 'for', 'with', 'this', 'that'])

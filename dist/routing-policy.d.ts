@@ -22,6 +22,8 @@ export declare function resumesWork(text: string): boolean;
  * follows the phrase (often the right topic, e.g. "分错了，是论文的"), or undefined.
  */
 export declare function spokenCorrection(text: string): string | undefined;
+/** The noun after a demonstrative and its measure word, or a relative clause. */
+export declare function pointedSubject(question: string): string | undefined;
 export declare function directCorrection(text: string, previous: {
     id: string;
     text: string;

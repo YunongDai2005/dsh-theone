@@ -346,6 +346,97 @@ test('a bare continuation follows a non-current foreground reply without a user 
   } finally { await app.dispose() }
 })
 
+test('a positional question stays attached to its reply even when the mounted topic agrees', async () => {
+  const app = await setup()
+  try {
+    record(app, 'input', B)
+    const parent = await send(app, { replyTo: 'input' }, '这次对话的暗号是 QR-286412')
+    const reply = app.gateway.session.snapshotEvents().findLast(e => e.type === 'assistant/message')!
+    record(app, 'late', A, 'reply', 'background')
+    const follow = await send(app, {}, '你刚刚说的暗号是什么？只回复暗号，不用工具。')
+    assert.equal(follow.route?.decision.action, 'KEEP')
+    assert.equal(follow.route?.decision.contextId, B)
+    assert.equal(follow.receipt?.binding, undefined)
+    assert.equal(follow.receipt?.continuation?.kind, 'foreground')
+    assert.deepEqual(follow.receipt?.continuation?.refs, [app.gateway.id + ':' + reply.seq])
+    assert.equal(routingCalls(app).length, 0)
+    const sources = follow.receipt?.continuation?.sources ?? []
+    assert.ok(sources.some(source => source.messageId === parent.messageId))
+    app.ctx.theone.store.learningJournal.move(parent.messageId, A)
+    assert.equal(app.ctx.theone.store.learningJournal.valid(sources), false)
+  } finally { await app.dispose() }
+})
+
+test('a pending owner or rival name defeats positional inference and only metadata reaches the router', async () => {
+  const app = await setup()
+  try {
+    const first = await send(app, {}, '只用于本地核验 RARE-270945')
+    assert.equal(first.route?.decision.contextId, A)
+    app.model.requests.length = 0
+    const rival = await send(app, {}, '刚才说的论文如何投稿？')
+    assert.equal(rival.receipt?.continuation?.status, 'conflict')
+    const call = routingCalls(app)[0]
+    const payload = JSON.parse(call.messages[0].content.flatMap(b => b.type === 'text' ? b.text : []).join(''))
+    assert.equal(payload.attention.foreground.topicId, A)
+    assert.deepEqual(payload.recent, [])
+    assert.doesNotMatch(JSON.stringify(call), /RARE-270945/)
+    record(app, 'pending', B, 'approval')
+    const pending = await send(app, {}, '上条回复的意思是什么？')
+    assert.equal(pending.receipt?.continuation?.status, 'conflict')
+    assert.ok(pending.receipt?.calls)
+    assert.equal(pending.receipt?.binding, undefined)
+    const bound = await send(app, { pendingResponse: 'pending' }, '上条回复的意思是什么？')
+    assert.equal(bound.receipt?.binding?.kind, 'approval')
+    assert.equal(bound.route?.decision.contextId, B)
+    assert.equal(bound.receipt?.calls, 0)
+  } finally { await app.dispose() }
+})
+
+test('an arithmetic digression survives a chain of follow-ups until work resumes', async () => {
+  const app = await setup()
+  try {
+    const aside = await send(app, {}, '14 * 19?')
+    for (const question of ['为什么？', '你上一条回答中的结果再加二十是多少？', 'And what was your last answer?']) {
+      const follow = await send(app, {}, question)
+      assert.equal(follow.route?.decision.contextId, aside.route?.decision.contextId)
+      assert.equal(follow.receipt?.temporary?.returnTopicId, A)
+      assert.equal(app.ctx.theone.store.current('test-gateway'), A)
+    }
+    const resumed = await send(app, {}, '接着做')
+    assert.equal(resumed.receipt?.continuation?.kind, 'temporary-return')
+    assert.equal(resumed.route?.decision.contextId, A)
+    assert.equal(resumed.receipt?.temporary, undefined)
+    assert.equal(routingCalls(app).length, 0)
+  } finally { await app.dispose() }
+})
+
+test('an isolated code elsewhere in the journal gets semantic review even when absent from titles', async () => {
+  const app = await setup()
+  try {
+    record(app, 'reply-A', A)
+    record(app, 'reply-B', B)
+    await send(app, { replyTo: 'reply-A' }, '本话题的设备为 WS-968602')
+    await send(app, { replyTo: 'reply-B' }, '本话题的设备为 KT-245796')
+    const query = await send(app, {}, '你刚说的 WS-968602 的设备详情？')
+    assert.equal(query.receipt?.continuation?.status, 'conflict')
+    assert.ok(query.receipt?.calls)
+    assert.equal(query.route?.decision.contextId, A)
+    assert.doesNotMatch(JSON.stringify(routingCalls(app)), /KT-245796/)
+  } finally { await app.dispose() }
+})
+
+test('an explicit reply wins over a conflicting natural correction', async () => {
+  const app = await setup()
+  try {
+    await send(app, {}, '当前配置如何？')
+    record(app, 'pinned', A)
+    const result = await send(app, { replyTo: 'pinned' }, '我说的是 Thesis')
+    assert.equal(result.route?.decision.contextId, A)
+    assert.equal(result.receipt?.binding?.kind, 'reply')
+    assert.equal(result.route?.decision.correctionOf, undefined)
+  } finally { await app.dispose() }
+})
+
 for (const scenario of ['two-owners', 'same-owner-two-requests', 'foreground-conflict'] as const)
 test(scenario + ' delegates a bare continuation to the model with live state', async () => {
   const app = await setup()

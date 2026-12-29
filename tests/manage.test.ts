@@ -187,6 +187,38 @@ test('a natural correction needs one other matching object and never guesses wit
   assert.equal(directCorrection('这句单独聊，写一段新内容', previous, topics), undefined)
 })
 
+test('the worker receives the original request once, with the relative choice already resolved', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'theone-relative-'))
+  const app = await harness(root)
+  try {
+    const store = app.ctx.theone.store
+    store.seed(['红杉', '琥珀'].map((name, i) => ({
+      id: 'ship-' + i, title: name + '号拖船', summary: '', lastState: '', entities: [], keywords: [],
+    })))
+    await ask(app.gateway, '回到红杉号拖船，确认长度。')
+    const question = '刚才那艘拖船的长度是多少？只回数字，不查工具。'
+    const first = await ask(app.gateway, question)
+    const initial = store.route(first.input.id)!.decision.contextId
+    assert.equal(initial, 'ship-0')
+    const fixed = await ask(app.gateway, '我指的是另一艘拖船。')
+    const moved = store.route(fixed.input.id)!.decision
+    assert.equal(moved.contextId, 'ship-1')
+    assert.equal(moved.correctionOf, first.input.id)
+    assert.equal(moved.resolvedAlternative, true)
+    const request = lastUserText(app.model)!
+    assert.equal(request.split(question).length, 2)
+    assert.doesNotMatch(request, /另一艘|我指的是/)
+    assert.equal(store.routeReceipt(fixed.input.id)?.calls, 0)
+    assert.deepEqual(store.corrections('test-gateway'), [])
+    const again = await ask(app.gateway, '我说的是另一个。')
+    const back = store.route(again.input.id)!.decision
+    assert.equal(back.correctionOf, first.input.id)
+    assert.equal(back.contextId, initial)
+    assert.equal(lastUserText(app.model)!.split(question).length, 2)
+    assert.deepEqual(store.corrections('test-gateway'), [])
+  } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
+})
+
 test('这句单独聊 puts only the previous question into a clean conversation', { timeout: 30000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-single-correction-'))
   const app = await harness(root)

@@ -55,6 +55,8 @@ export interface Decision {
     imports?: string[];
     /** The user said message `correctionOf` went to the wrong topic; this route redoes it here. */
     correctionOf?: string;
+    /** A relative correction has already been resolved in the gateway's frame of reference. */
+    resolvedAlternative?: true;
     /** CREATE: the classifier's pick among the offered project folders (see RoutingInput.projects). */
     projectId?: string;
     /** CREATE: the project folder the new topic works in (one of the user's workspaces). */

@@ -190,6 +190,8 @@ export default class TheOne extends Service {
     private deliverWorkNotice;
     /** DSH Connection protects plugin routes inside its authenticated /api fence. */
     private registerCatalogChannel;
+    /** An explicit choice in the UI takes precedence over the last visible answer. */
+    private selectTopic;
     /** One topic-directory edit. Changes that remove a topic wait until no reply is running. */
     private editTopics;
     private validateMerge;
@@ -263,6 +265,7 @@ export default class TheOne extends Service {
     submitMessage(sessionId: string, text: string, binding?: BindingInput, mode?: 'followup' | 'steer'): UserMessage;
     private resolveBinding;
     private bindingDecision;
+    private resolveContinuation;
     private bindingSources;
     private routeSources;
     private routeBinding;

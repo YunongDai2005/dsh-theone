@@ -50,6 +50,14 @@ test('a follow-up to the aside can still use its own topic', async () => {
     const aside = await ask(app.gateway, question)
     const followup = await ask(app.gateway, 'why?')
     assert.equal(app.ctx.theone.store.route(followup.input.id)?.decision.contextId, app.ctx.theone.store.route(aside.input.id)?.decision.contextId)
+    const questionAgain = await ask(app.gateway, 'What units did you use in your last answer?')
+    const store = app.ctx.theone.store
+    assert.equal(store.route(questionAgain.input.id)?.decision.contextId, store.route(aside.input.id)?.decision.contextId)
+    assert.equal(store.routeReceipt(questionAgain.input.id)?.temporary?.kind, 'model_aside')
+    assert.equal(store.routeReceipt(questionAgain.input.id)?.calls, 0)
+    const resumed = await ask(app.gateway, '继续')
+    assert.equal(store.route(resumed.input.id)?.decision.contextId, A)
+    assert.equal(store.routeReceipt(resumed.input.id)?.temporary, undefined)
   } finally { await app.dispose() }
 })
 
@@ -63,6 +71,33 @@ test('aside without a current topic is mounted normally and has no temporary ret
     assert.deepEqual(store.routeReceipt(result.input.id)?.trace?.recheck, { attempted: false, skipped: 'aside' })
     assert.equal(store.current('test-gateway'), store.route(result.input.id)?.decision.contextId)
   } finally { await app.dispose() }
+})
+
+test('a semantic follow-up keeps the return point only when it selects the aside', async () => {
+  for (const followAside of [true, false]) {
+    const app = await setup(true)
+    try {
+      const store = app.ctx.theone.store
+      const first = await ask(app.gateway, question)
+      const aside = store.route(first.input.id)!.decision.contextId!
+      const chosen = followAside ? aside : A
+      app.model.behavior = async function* (options) {
+        if (options.system?.startsWith(ROUTING_PROMPT)) {
+          yield* textResponse(JSON.stringify({ action: 'EXISTING', contextId: chosen, reason: 'subject' }))
+        } else yield* textResponse('Done.')
+      }
+      const next = await ask(app.gateway, '你上一条回复中的数值和 Qwen 有关系吗？')
+      const receipt = store.routeReceipt(next.input.id)!
+      assert.equal(receipt.continuation?.status, 'conflict')
+      assert.ok(receipt.calls)
+      assert.equal(store.route(next.input.id)?.decision.contextId, chosen)
+      assert.equal(receipt.temporary?.returnTopicId, followAside ? A : undefined)
+      assert.equal(store.current('test-gateway'), A)
+      const resume = await ask(app.gateway, '继续')
+      assert.equal(store.route(resume.input.id)?.decision.contextId, A)
+      assert.equal(store.routeReceipt(resume.input.id)?.calls, 0)
+    } finally { await app.dispose() }
+  }
 })
 
 for (const aside of [false, undefined]) test(`aside ${aside} keeps normal CREATE mounting`, async () => {

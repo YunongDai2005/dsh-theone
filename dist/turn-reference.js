@@ -1,12 +1,14 @@
 import { newIndependentTopic, redactRoutingText, textFeatures } from "./routing-policy.js";
 const BACK = /刚才|刚刚|前面|上面|上文|上一[条句段轮次份版]|上次|先前|原来|之前|前一|你说的|定下|这(?:几天|一段|段|个|份|一条)|那(?:张|几天|段|个|份|条|笔|种|组|些|边|一)|同款|同样|照着|(?:和|跟)(?:我|上次|之前|原来|刚才)(?:的)?一样|\b(?:that|those|same|previous|last|above|earlier|you (?:just )?said)\b/i;
 const TRANSFER = /只看|只用|引用|拿来|同款|同样|(?:和|跟)(?:我|上次|之前|原来|刚才)(?:的)?一样|比一下|用于|套用|照搬|参照|参考|借用|沿用|复制|复用|换成|填入|填进|放到|放进|用到|应用到|写入|写进|对比|比较|结合|拿.{1,35}(?:做|去|来)|(?:用|按|把|照).{1,45}(?:写|做|改|算|用于|给|放|填|发|生成|整理)|\b(?:style of|use|using|copy|compare|apply|reuse|combine|bring|transfer|borrow|based on|same as)\b/i;
-const NEGATED = /不要(?:参考|用|引用|带|借|读取|关联)|别(?:参考|用|带|借|引用|看)|[不无]需(?:要)?(?:参考|引用|带|旧|历史)|不(?:引用|参考|要沿用|要关联)|(?:独立|单独|从头)(?:来|写|做|聊|开始)|\b(?:don['’]t|do not|without|independent(?:ly)?|from scratch|ignore previous)\b/i;
+const NEGATED = /不要(?:参考|用|引用|带|借|读取|关联)|别(?:参考|用|带|借|引用|看)|[不无]需(?:要)?(?:参考|引用|带|旧|历史)|不(?:用|引用|参考|要沿用|要关联)|(?:独立|单独|从头)(?:来|写|做|聊|开始)|\b(?:don['’]t|do not|without|independent(?:ly)?|from scratch|ignore previous)\b/i;
 export function backwardPointer(text) { return BACK.test(text); }
 const splitRequest = (text) => text.split(/[，,。；;！？!\n]|\bbut\b/i);
 export function requestsReference(text) {
     // A backward word ("previous", "之前") often means a return to the topic
     // being asked about. It does not by itself ask for a field from the foreground.
+    // Asking about a completed action is not an instruction to repeat it.
+    text = text.replace(/\bdid (?:you|we|I|they) (?:use|apply|copy|reuse|combine|bring|transfer|borrow)\b/gi, ' ');
     if (NEGATED.test(text)) {
         // “借一下刚才的格式，别带上原文” still asks for structure. A veto on
         // history in general, or a veto we cannot scope to a field, always wins.

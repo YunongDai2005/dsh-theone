@@ -17,6 +17,10 @@ export interface BindingReference {
         questionIds?: string[];
     };
     temporary?: TemporaryReturn;
+    /** An interrupted answer or a tool step is not a completed conversational turn. */
+    incomplete?: boolean;
+    /** A later manual selection supersedes inference, not explicit replyTo. */
+    superseded?: boolean;
 }
 export interface SteeringOwner {
     inputId: string;
@@ -34,7 +38,9 @@ export interface BindingResolution {
 export interface TemporaryReturn {
     returnTopicId?: string;
     sources: LearningSource[];
+    kind?: 'model_aside' | 'arithmetic';
 }
+export type ContinuationIntent = 'resume' | 'follow-up' | 'last-reply';
 /** An inference from server observations, never an explicit reply or an approval grant. */
 export interface ContinuationResolution {
     status: 'none' | 'applied' | 'conflict';
@@ -42,6 +48,7 @@ export interface ContinuationResolution {
     topicId?: string;
     refs?: string[];
     sources?: LearningSource[];
+    temporary?: TemporaryReturn;
 }
 export interface RoutingAttention {
     foreground?: {
@@ -75,14 +82,15 @@ export declare class RoutingBindings {
     close(): void;
     record(reference: BindingReference): void;
     closeReference(id: string): void;
+    clearForeground(): void;
     rememberInput(session: string, message: string, input: BindingInput): void;
     input(session: string, message: string): BindingInput;
     resolve(input: BindingInput, topics: ReadonlySet<string>, steering?: SteeringOwner): BindingResolution;
     /** Bounded reads; validity always uses LearningJournal's existing stage cache. */
     private observations;
     temporaryReturn(topics: ReadonlySet<string>, currentId?: string): TemporaryReturn;
-    continuation(topics: ReadonlySet<string>, currentId: string | undefined, resume: boolean): ContinuationResolution;
-    attention(topics: ReadonlySet<string>): RoutingAttention | undefined;
+    continuation(topics: ReadonlySet<string>, currentId: string | undefined, intent: ContinuationIntent, sessionId: string): ContinuationResolution;
+    attention(topics: ReadonlySet<string>, sessionId?: string): RoutingAttention | undefined;
     references(topics: ReadonlySet<string>): BindingReference[];
 }
 export declare function parseBindingInput(value: unknown): BindingInput;

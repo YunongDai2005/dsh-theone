@@ -14,6 +14,10 @@ export interface BindingReference {
   sources: LearningSource[]
   request?: { callId?: string; questionIds?: string[] }
   temporary?: TemporaryReturn
+  /** An interrupted answer or a tool step is not a completed conversational turn. */
+  incomplete?: boolean
+  /** A later manual selection supersedes inference, not explicit replyTo. */
+  superseded?: boolean
 }
 export interface SteeringOwner { inputId: string; topicId: string; sources: LearningSource[] }
 export interface BindingResolution {
@@ -24,7 +28,8 @@ export interface BindingResolution {
   sources?: LearningSource[]
   reason?: string
 }
-export interface TemporaryReturn { returnTopicId?: string; sources: LearningSource[] }
+export interface TemporaryReturn { returnTopicId?: string; sources: LearningSource[]; kind?: 'model_aside' | 'arithmetic' }
+export type ContinuationIntent = 'resume' | 'follow-up' | 'last-reply'
 /** An inference from server observations, never an explicit reply or an approval grant. */
 export interface ContinuationResolution {
   status: 'none' | 'applied' | 'conflict'
@@ -32,6 +37,7 @@ export interface ContinuationResolution {
   topicId?: string
   refs?: string[]
   sources?: LearningSource[]
+  temporary?: TemporaryReturn
 }
 export interface RoutingAttention {
   foreground?: { messageId: string; topicId: string; returnTopicId?: string }
@@ -65,6 +71,13 @@ export class RoutingBindings {
   }
   closeReference(id: string): void {
     this.db.prepare('UPDATE routing_refs SET closed=1 WHERE gateway=? AND id=?').run(this.gateway, id)
+  }
+  clearForeground(): void {
+    // Keep the actual reply addressable, including after restart. Only its
+    // ability to capture an unmarked follow-up ends at manual selection.
+    this.db.prepare("UPDATE routing_refs SET value=json_set(value,'$.superseded',json('true')) WHERE n=(" +
+      "SELECT n FROM routing_refs WHERE gateway=? AND origin='foreground' AND kind='reply' ORDER BY n DESC LIMIT 1)")
+      .run(this.gateway)
   }
   rememberInput(session: string, message: string, input: BindingInput): void {
     this.db.prepare('INSERT OR IGNORE INTO routing_inputs VALUES (?,?,?,?)').run(this.gateway, session, message, JSON.stringify(input))
@@ -100,15 +113,18 @@ export class RoutingBindings {
   /** Bounded reads; validity always uses LearningJournal's existing stage cache. */
   private observations(topics: ReadonlySet<string>) {
     const valid = (ref: BindingReference) => topics.has(ref.topicId) && this.valid(ref.sources)
+    // Resolve the position before validating its owner. Skipping a deleted,
+    // corrected or unfinished answer would silently move "that" one turn back.
     const latest = (origin: 'foreground' | 'background', limit: number) =>
-      this.db.prepare('SELECT value FROM routing_refs r WHERE gateway=? AND origin=? AND kind=? AND closed=0 ' +
-        'AND (SELECT COUNT(*) FROM routing_refs d WHERE d.gateway=r.gateway AND d.id=r.id)=1 ORDER BY n DESC LIMIT 32')
-        .all(this.gateway, origin, 'reply').map(row => JSON.parse(String(row.value)) as BindingReference).filter(valid).slice(0, limit)
+      this.db.prepare('SELECT value,closed,(SELECT COUNT(*) FROM routing_refs d WHERE d.gateway=r.gateway AND d.id=r.id) owners ' +
+        'FROM routing_refs r WHERE gateway=? AND origin=? AND kind=? ORDER BY n DESC LIMIT ?')
+        .all(this.gateway, origin, 'reply', limit).filter(row => !row.closed && row.owners === 1)
+        .map(row => JSON.parse(String(row.value)) as BindingReference).filter(ref => !ref.incomplete && !ref.superseded && valid(ref))
     // Read one sentinel beyond the cap. Truncation must never look like a unique live wait.
     const rows = this.db.prepare('SELECT value FROM routing_refs WHERE gateway=? AND origin=? AND kind!=? AND closed=0 AND runtime=? ORDER BY n DESC LIMIT 33')
       .all(this.gateway, 'foreground', 'reply', this.runtime)
     const pending = rows.slice(0, 32).map(row => JSON.parse(String(row.value)) as BindingReference).filter(valid)
-    return { foreground: latest('foreground', 1)[0], background: latest('background', 3), pending, overflow: rows.length > 32 }
+    return { foreground: latest('foreground', 1)[0], background: latest('background', 32).slice(0, 3), pending, overflow: rows.length > 32 }
   }
   temporaryReturn(topics: ReadonlySet<string>, currentId?: string): TemporaryReturn {
     const { foreground } = this.observations(topics)
@@ -116,10 +132,13 @@ export class RoutingBindings {
       : foreground?.temporary && foreground.temporary.returnTopicId === currentId ? foreground.temporary.sources : []
     return { ...(currentId && topics.has(currentId) ? { returnTopicId: currentId } : {}), sources: this.valid(sources ?? []) ? sources ?? [] : [] }
   }
-  continuation(topics: ReadonlySet<string>, currentId: string | undefined, resume: boolean): ContinuationResolution {
+  continuation(topics: ReadonlySet<string>, currentId: string | undefined, intent: ContinuationIntent, sessionId: string): ContinuationResolution {
     const { foreground, pending, overflow } = this.observations(topics)
-    const returning = resume && !!currentId && foreground?.temporary && foreground.temporary.returnTopicId === currentId && topics.has(currentId)
-      && this.valid(foreground.temporary.sources)
+    const resume = intent === 'resume'
+    if (intent === 'last-reply' && foreground?.sessionId !== sessionId) return { status: 'conflict' }
+    const temporary = currentId && foreground?.temporary?.returnTopicId === currentId && topics.has(currentId)
+      && this.valid(foreground.temporary.sources) ? foreground.temporary : undefined
+    const returning = resume && !!temporary
     if (resume && foreground?.temporary?.returnTopicId && !returning) return { status: 'conflict' }
     const frontId = returning ? currentId : foreground?.topicId
     const frontSources = returning ? foreground!.temporary!.sources : foreground?.sources ?? []
@@ -128,12 +147,13 @@ export class RoutingBindings {
     const owner = pending[0]
     if (owner) return { status: 'applied', kind: 'pending', topicId: owner.topicId,
       refs: [owner.id, ...(foreground ? [foreground.id] : [])], sources: uniqueSources([...owner.sources, ...frontSources]) }
-    if (frontId && (frontId !== currentId || returning)) return { status: 'applied', kind: returning ? 'temporary-return' : 'foreground',
-      topicId: frontId, refs: [foreground!.id], sources: frontSources }
+    if (frontId && (frontId !== currentId || returning || intent === 'last-reply')) return { status: 'applied', kind: returning ? 'temporary-return' : 'foreground',
+      topicId: frontId, refs: [foreground!.id], sources: frontSources, ...(!resume && temporary ? { temporary } : {}) }
     return { status: 'none' }
   }
-  attention(topics: ReadonlySet<string>): RoutingAttention | undefined {
-    const { foreground, background, pending, overflow } = this.observations(topics)
+  attention(topics: ReadonlySet<string>, sessionId?: string): RoutingAttention | undefined {
+    const { foreground: latest, background, pending, overflow } = this.observations(topics)
+    const foreground = !sessionId || latest?.sessionId === sessionId ? latest : undefined
     const brief = (ref: BindingReference) => ({ messageId: ref.id, topicId: ref.topicId })
     const temporary = foreground?.temporary
     const returnTopicId = temporary?.returnTopicId && topics.has(temporary.returnTopicId) && this.valid(temporary.sources) ? temporary.returnTopicId : undefined

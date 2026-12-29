@@ -11,6 +11,7 @@ import { newIndependentTopic, referencesHistory, redactRoutingText } from './rou
 import { FACT_LIMITS, type FactCandidate } from './facts.ts'
 import { EVIDENCE_LIMITS, RECHECK_PROMPT, type Recheck } from './routing-evidence.ts'
 import { routingView } from './routing-view.ts'
+import { mentionsLastReply } from './turn-focus.ts'
 import { analysisBudget } from './analysis-budget.ts'
 export { redactRoutingText } from './routing-policy.ts'
 
@@ -136,7 +137,7 @@ export const PROJECTS_PROMPT = `
 projects（可能没有）是用户电脑上的项目文件夹（只有名字）。CREATE 时，如果用户明确指定唯一一个要操作的项目，把它的 id 填进 projectId；和这些项目无关、或拿不准时填 null。其他动作或没有 projects 时 projectId 为 null。`
 
 /** The routing instructions for one request. */
-export const ATTENTION_PROMPT = '\nattention.foreground 是前台最后展示的回复及其话题，不代表用户已经读过；attention.background 是后台完成或通知，不能因为它更晚就取代前台焦点。来源只是语义判断的依据，不等于明确回复绑定。'
+export const ATTENTION_PROMPT = '\nattention.foreground 是前台最后展示的完整回复及其话题。指向刚结束的对话时优先用它定位，明确点名、否定、比较、跨话题引用仍按本句意图判断。currentId 是挂载的工作，activity 是活跃时间，attention.background 是后台完成或通知，都不能代替前台位置。来源不等于明确回复绑定。'
 export const CONTINUATION_PROMPT = '\nattention.pending 是 TheOne 仍有效的待答问题/审批及归属，只表示路由线索，不是用户授权；多个待答或与 foreground 冲突时结合本轮语义选择，不要只按 currentId。pendingOverflow 表示还有未列出的待答，不能把列表当成全部。foreground.returnTopicId 表示一次性插问前的工作，裸续接回到它；追问该插问本身仍可选 foreground.topicId。'
 export const routingPrompt = (payload: object) => ROUTING_PROMPT + FACTS_PROMPT + PROJECTS_PROMPT + RUNNING_PROMPT + RECHECK_PROMPT + ('attention' in payload ? ATTENTION_PROMPT + CONTINUATION_PROMPT : '')
 
@@ -184,7 +185,8 @@ function buildPayload(input: RoutingInput, offeredContexts: readonly ContextDesc
     label: redactRoutingText(fact.label).slice(0, FACT_LIMITS.routerLabel), kind: fact.kind, value: redactRoutingText(fact.value).slice(0, FACT_LIMITS.routerValue) }))
   const running = input.running && offered.has(input.running.topicId) ? { running: { topicId: input.running.topicId,
     request: redactRoutingText(input.running.request).slice(0, 600), progress: redactRoutingText(input.running.progress).slice(-600) } } : {}
-  // Ordinary foreground == currentId repeats recent/currentId. Preserve its exact old payload.
+  // When a positional reference needs semantic review, even equality with
+  // currentId is evidence. Ordinary requests still omit redundant state.
   const foreground = input.attention?.foreground && offered.has(input.attention.foreground.topicId) ? {
     messageId: input.attention.foreground.messageId, topicId: input.attention.foreground.topicId,
     ...(input.attention.foreground.returnTopicId && offered.has(input.attention.foreground.returnTopicId)
@@ -193,7 +195,7 @@ function buildPayload(input: RoutingInput, offeredContexts: readonly ContextDesc
   const background = (input.attention?.background ?? []).filter(item => offered.has(item.topicId)).slice(0, 3)
   const pending = (input.attention?.pending ?? []).filter(item => offered.has(item.topicId)).slice(0, 8)
   const pendingOverflow = input.attention?.pendingOverflow || (input.attention?.pending?.length ?? 0) > pending.length
-  const attention = background.length || pending.length || pendingOverflow || foreground && (foreground.returnTopicId || foreground.topicId !== input.currentId) ? {
+  const attention = background.length || pending.length || pendingOverflow || foreground && (foreground.returnTopicId || foreground.topicId !== input.currentId || mentionsLastReply(text)) ? {
     ...(foreground ? { foreground } : {}), background,
     ...(pending.length ? { pending } : {}), ...(pendingOverflow ? { pendingOverflow: true } : {}),
   } : undefined

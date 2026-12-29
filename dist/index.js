@@ -69,11 +69,12 @@ import { gatewayCheckpoint } from "./gateway-compaction.js";
 import { uniqueSources } from "./learning-journal.js";
 import { ContextStore } from "./store.js";
 import { RoutingBindings, parseBindingInput } from "./routing-bindings.js";
+import { competingSubject, continuationIntent, mentionsLastReply } from "./turn-focus.js";
 import { RoutingShadow, temporaryArithmetic } from "./routing-shadow.js";
 import { resolveContext } from "./router.js";
 import { DshRouter, RouterFailure, newRoutingTrace } from "./llm-router.js";
 import { firstTopicLabel, namedReturn } from "./routing-view.js";
-import { referencesHistory, continuesCurrent, resumesWork, mergeSimilarity, mergeCandidateSimilarity, newIndependentTopic, redactRoutingText, settleUnclear, similarity, spokenCorrection, directCorrection, textFeatures, topicTerms } from "./routing-policy.js";
+import { referencesHistory, continuesCurrent, mergeSimilarity, mergeCandidateSimilarity, newIndependentTopic, redactRoutingText, settleUnclear, similarity, spokenCorrection, directCorrection, textFeatures, topicTerms } from "./routing-policy.js";
 import { MergeVetter, MERGE_VET_LIMITS } from "./merge-vetting.js";
 import { modelJson } from "./model-json.js";
 import { EDITABLE_SETTINGS_KEYS, RESTART_SETTINGS_KEYS } from "./settings-types.js";
@@ -84,7 +85,7 @@ import { expiredResult, referenceHistory } from "./reference-history.js";
 import { referenceTopics, separateDeliverable, requestedFields, requestsFact, requestsReference, resolveReferences } from "./turn-reference.js";
 import { evidenceEvents, FACT_KINDS, FACT_LIMITS, findQuote, rankCandidates, retracts, safe, verify } from "./facts.js";
 import { applyExtraction, EXTRACT_PROMPT, extractionPayload, factCandidates, factDelivery, ownFactsText } from "./fact-flow.js";
-import { routingEvidence, secondLook } from "./routing-evidence.js";
+import { evidenceTerms, routingEvidence, secondLook } from "./routing-evidence.js";
 import { activityLabel, CARD_PROMPT, cardDue, cardPayload, routingSummary, learnDormancy, parseCard, returnNote, topicStatus } from "./topic-memory.js";
 import { PACKAGE_NAME, Updater } from "./update.js";
 import { NOTICE_URL, NoticeBoard } from "./notices.js";
@@ -1098,13 +1099,7 @@ export default class TheOne extends Service {
             const zh = !/^en/.test(this.gatewayLocale(agent.id));
             const attachmentLabel = [...new Set(users.flatMap(message => message.content).flatMap(block => block.type === 'image' ? [zh ? '图片' : 'Image']
                     : block.type === 'file' ? [block.attachment.name] : []))].join(zh ? '、' : ', ').slice(0, 80) || (zh ? '附件' : 'Attachment');
-            // "Wrong topic" right after a reply moves the previous message to the right topic and redoes it there.
-            const correctable = !midTurn && !attachmentOnly && goalId === undefined && !relays.length && users.length === 1;
-            const correction = correctable ? spokenCorrection(text) : undefined;
-            const maybeDirect = correctable && /我(?:说|指)的是|单独聊|I meant|separate/i.test(text);
-            const last = correction !== undefined || maybeDirect ? this.previousRoute(agent, input.id) : undefined;
-            const direct = last && maybeDirect ? directCorrection(text, last, this.routingContexts()) : undefined;
-            const previous = correction !== undefined || direct ? last : undefined;
+            let corrected;
             // Reserve before asynchronous classification so a second gateway cannot race it.
             this.reservedGateway = agent.id;
             let route;
@@ -1129,21 +1124,37 @@ export default class TheOne extends Service {
                     // Every round of a goal works in the topic it started in: the one in use when it was set.
                     const goalTopic = goalId === undefined ? undefined
                         : [this.goalTopics.get(goalId), currentId].find(id => id && allContexts.some(context => context.id === id));
-                    // Short continuations first consult live waits and the last displayed reply.
+                    // Resolve conversational position before asking a classifier to compare subjects.
                     // Steering inside a turn also stays with its topic, as it would in an ordinary session.
                     const binding = this.resolveBinding(agent, users, allContexts);
                     if (binding.status !== 'none')
                         receipt.binding = binding;
                     const topics = new Set(allContexts.map(context => context.id));
-                    const short = continuesCurrent(text) || resumesWork(text);
-                    const continuation = binding.status === 'none' && !previous && !midTurn && !goalTopic && !relays.length && !attachmentOnly && !!this.router && short
-                        ? this.bindings.continuation(topics, currentId, resumesWork(text)) : { status: 'none' };
+                    // Explicit reply, steering and approval bindings precede language inferences.
+                    const unbound = binding.status === 'none' && !midTurn && !attachmentOnly && goalId === undefined && !relays.length && users.length === 1;
+                    const correction = unbound ? spokenCorrection(text) : undefined;
+                    const maybeDirect = unbound && /我(?:说|指)的是|单独聊|I meant|separate/i.test(text);
+                    const last = correction !== undefined || maybeDirect ? this.previousRoute(agent, input.id) : undefined;
+                    let direct = last && maybeDirect ? directCorrection(text, last, allContexts) : undefined;
+                    if (direct?.resolvedAlternative) {
+                        // Never reinterpret a hidden, invalidated or still-pending turn as
+                        // the answer the user just corrected.
+                        const front = this.bindings.continuation(topics, currentId, 'last-reply', agent.id);
+                        if (front.status !== 'applied' || front.topicId !== last?.contextId || front.sources?.[0]?.messageId !== last?.answeredId)
+                            direct = undefined;
+                    }
+                    const previous = correction !== undefined || direct ? last : undefined;
+                    const continuation = unbound && !previous
+                        ? this.resolveContinuation(agent, text, topics, currentId, allContexts) : { status: 'none' };
                     if (continuation.status !== 'none')
                         receipt.continuation = continuation;
                     const temporary = binding.status === 'none' && !previous && !midTurn && !goalTopic && !relays.length && temporaryArithmetic(text);
                     const fastKeep = binding.status === 'none' && continuation.status === 'none' && !previous && !!currentId && topics.has(currentId) && (midTurn || attachmentOnly || (!!this.router && continuesCurrent(text)));
                     let proposed;
                     if (previous) {
+                        if (direct)
+                            receipt.mode = 'rules';
+                        corrected = { text: previous.text, scope: direct ? 'turn' : 'future' };
                         proposed = direct ?? await this.reroute(previous, correction, signal, receipt);
                         if (proposed.action === 'CLARIFY' && proposed.reason === 'correction-unclear')
                             proposed = await this.correctionChoice(agent, previous, signal, receipt) ?? proposed;
@@ -1186,10 +1197,14 @@ export default class TheOne extends Service {
                         proposed = settled;
                     }
                     signal.throwIfAborted();
+                    // The selected destination, not the method that selected it, decides
+                    // whether this is still a follow-up to the temporary conversation.
+                    if (continuation.status !== 'none' && continuation.temporary && proposed.contextId === continuation.topicId)
+                        receipt.temporary = continuation.temporary;
                     const modelAside = proposed.action === 'CREATE' && proposed.aside === true && !!currentId && topics.has(currentId);
                     if (modelAside)
-                        receipt.temporary = this.bindings.temporaryReturn(topics, currentId);
-                    route = this.store.plan(input.id, agent.id, config.gatewayKey, proposed, !temporary && !modelAside);
+                        receipt.temporary = { ...this.bindings.temporaryReturn(topics, currentId), kind: 'model_aside' };
+                    route = this.store.plan(input.id, agent.id, config.gatewayKey, proposed, !receipt.temporary);
                     if (goalId !== undefined && route.decision.contextId)
                         this.goalTopics.set(goalId, route.decision.contextId);
                 }
@@ -1213,7 +1228,7 @@ export default class TheOne extends Service {
             // “I meant the other one” and “keep that separate” refer only to the previous turn.
             // Preserve its corrected assignment without training a rule for similar future requests.
             if (route.decision.correctionOf && route.decision.contextId)
-                this.applyCorrection(route.decision.correctionOf, route.decision.contextId, previous?.text, 1, true, 'spoken_correction', direct ? 'turn' : 'future');
+                this.applyCorrection(route.decision.correctionOf, route.decision.contextId, corrected?.text, 1, true, 'spoken_correction', corrected?.scope ?? 'future');
             // A routing proposal alone does not teach relatedness.
             const titleOf = (id) => this.store.contexts().find(context => context.id === id)?.title;
             const references = (route.decision.relatedIds ?? []).flatMap(id => titleOf(id) ?? []);
@@ -1411,7 +1426,7 @@ export default class TheOne extends Service {
     bubbleTemporary(decision, receipt) {
         if (!receipt.temporary)
             return undefined;
-        return { kind: decision.aside ? 'model_aside' : 'arithmetic', returnContextId: receipt.temporary.returnTopicId ?? null };
+        return { kind: receipt.temporary.kind ?? (decision.aside ? 'model_aside' : 'arithmetic'), returnContextId: receipt.temporary.returnTopicId ?? null };
     }
     workTasks() {
         return this.work.store.list().filter(job => job.kind === 'research').map(job => ({
@@ -1676,7 +1691,7 @@ export default class TheOne extends Service {
                                 return Response.json({ error: 'GATEWAY_BUSY' }, { status: 409 });
                             if (!this.store.uncorrectRoute(route.messageId))
                                 return Response.json({ error: 'NOT_MOVED' }, { status: 409 });
-                            this.store.mount(this.config.gatewayKey, targetId);
+                            this.selectTopic(targetId);
                         }
                         else {
                             if (!route || !this.store.isGateway(route.gatewayId) || typeof row.contextId !== 'string' || !this.store.contexts().some(context => context.id === row.contextId))
@@ -1685,7 +1700,7 @@ export default class TheOne extends Service {
                                 return Response.json({ error: 'TOPIC_HIDDEN' }, { status: 409 });
                             this.applyCorrection(route.messageId, row.contextId);
                             // The conversation continues in the topic the user chose.
-                            this.store.mount(this.config.gatewayKey, row.contextId);
+                            this.selectTopic(row.contextId);
                         }
                     }
                     return Response.json({ routes: this.store.recentRoutes(this.config.gatewayKey, 30), stats: this.store.routeStats(this.config.gatewayKey) }, { headers: { 'cache-control': 'no-store' } });
@@ -1854,7 +1869,7 @@ export default class TheOne extends Service {
                     if (this.busy)
                         return Response.json({ error: 'GATEWAY_BUSY' }, { status: 409 });
                     const before = this.store.current(this.config.gatewayKey);
-                    this.store.mount(this.config.gatewayKey, value.contextId);
+                    this.selectTopic(value.contextId);
                     // Main chat still ends with the last topic's exchange; when it opens, it says which one it continues.
                     this.mountNotice = before === value.contextId ? undefined : value.contextId;
                     // Opening another topic just after a message went elsewhere hints at where it belonged.
@@ -1865,6 +1880,11 @@ export default class TheOne extends Service {
                     return Response.json({ mounted: true });
                 } }));
         });
+    }
+    /** An explicit choice in the UI takes precedence over the last visible answer. */
+    selectTopic(contextId) {
+        this.store.mount(this.config.gatewayKey, contextId);
+        this.bindings.clearForeground();
     }
     /** One topic-directory edit. Changes that remove a topic wait until no reply is running. */
     async editTopics(row) {
@@ -2382,6 +2402,27 @@ export default class TheOne extends Service {
         return { action: binding.topicId === currentId ? 'KEEP' : currentId ? 'SWAP' : 'MOUNT',
             contextId: binding.topicId, reason: 'binding-' + binding.kind };
     }
+    resolveContinuation(gateway, text, topics, currentId, contexts, running = false) {
+        const intent = continuationIntent(text);
+        // During streaming the user may be responding to the unfinished answer.
+        // Let the classifier see running state rather than binding to an older turn.
+        if (!intent || running && intent === 'last-reply')
+            return { status: 'none' };
+        const result = this.bindings.continuation(topics, currentId, intent, gateway.id);
+        if (intent !== 'last-reply' || result.status !== 'applied' || !result.topicId)
+            return result;
+        const source = result.sources?.[0];
+        const events = gateway.session.snapshotEvents();
+        const request = source && events.findLast(e => e.type === 'user/message' && e.data.id === source.messageId);
+        const answer = events.findLast(e => e.type === 'assistant/message' && gateway.id + ':' + e.seq === result.refs?.[0]);
+        if (source && (this.store.route(source.messageId)?.status !== 'completed' || !answer))
+            return { status: 'conflict' };
+        const exchange = [request?.type === 'user/message' ? messageText(request.data) : '',
+            answer?.type === 'assistant/message' ? answer.data.message.content.flatMap(b => b.type === 'text' ? b.text : []).join(' ') : ''].join(' ');
+        const conflict = competingSubject(text, result.topicId, contexts, exchange) ||
+            evidenceTerms(text).length > 0 && this.routingEvidence(text, contexts).some(item => item.contextId !== result.topicId);
+        return conflict ? { ...result, status: 'conflict' } : result;
+    }
     bindingSources(messageId, contextId) {
         return uniqueSources([this.store.learningJournal.source(messageId, contextId), ...this.routeSources(messageId)]);
     }
@@ -2425,11 +2466,15 @@ export default class TheOne extends Service {
         const inputId = run?.inputId ?? cause.data.id;
         const route = this.store.route(inputId);
         const topicId = route?.decision.contextId;
-        if (!topicId)
-            return;
         const source = cause.data.source.kind === 'user-question-reply' || cause.data.source.kind === 'user' && !this.relays.has(cause.data.id) ? 'foreground' : 'background';
-        this.bindings.record({ id: session.id + ':' + event.seq, sessionId: session.id, topicId, kind: 'reply', source,
-            sources: this.bindingSources(inputId, topicId), ...(this.store.routeReceipt(inputId)?.temporary ? { temporary: this.store.routeReceipt(inputId).temporary } : {}) });
+        if (!topicId && source !== 'foreground')
+            return;
+        const incomplete = !topicId || event.data.interrupted || event.data.message.content.some(block => block.type === 'tool-call')
+            || !event.data.message.content.some(block => block.type === 'text' && block.text.trim());
+        const temporary = this.store.routeReceipt(inputId)?.temporary;
+        this.bindings.record({ id: session.id + ':' + event.seq, sessionId: session.id, topicId: topicId ?? '', kind: 'reply', source,
+            ...(incomplete ? { incomplete: true } : {}), ...(temporary ? { temporary } : {}),
+            sources: topicId ? this.bindingSources(inputId, topicId) : [] });
     }
     /** Observation failures are isolated: they cannot change a route or model request. */
     observeShadow(record) {
@@ -3454,7 +3499,7 @@ export default class TheOne extends Service {
                 yield { type: 'finish', reason: { kind: 'stop' } };
                 return;
             }
-            const workerInput = (route.decision.correctionOf && this.correctedInput(gateway, route.decision.correctionOf, input)) || (goalRoundOf(input) !== undefined
+            const workerInput = (route.decision.correctionOf && this.correctedInput(gateway, route.decision.correctionOf, input, route.decision.resolvedAlternative)) || (goalRoundOf(input) !== undefined
                 // A goal round is main chat's: the topic gets its words as a plain input, or the topic's own goal
                 // driver, which did not queue it, would block the turn.
                 ? createUserMessage({ source: { kind: 'user' }, content: input.content })
@@ -3597,8 +3642,8 @@ export default class TheOne extends Service {
                 searchFailed = true;
             }
         }
-        const attention = this.bindings.attention(new Set(allContexts.map(context => context.id)));
-        if (attention && (attention.background.length || attention.pending?.length || attention.pendingOverflow || attention.foreground?.topicId && attention.foreground.topicId !== currentId))
+        const attention = this.bindings.attention(new Set(allContexts.map(context => context.id)), agent.id);
+        if (attention && (attention.background.length || attention.pending?.length || attention.pendingOverflow || attention.foreground && (attention.foreground.topicId !== currentId || mentionsLastReply(text))))
             receipt.stateSources = attention.sources;
         const stateIds = [...(attention?.pending ?? []).map(item => item.topicId),
             ...(attention?.foreground && attention.foreground.topicId !== currentId ? [attention.foreground.topicId] : [])];
@@ -3780,25 +3825,25 @@ export default class TheOne extends Service {
             if (!text.trim() || spokenCorrection(text) !== undefined)
                 return undefined;
             const topics = new Set(contexts.map(context => context.id));
-            if (continuesCurrent(text) || resumesWork(text)) {
-                const continuation = this.bindings.continuation(topics, runningId, resumesWork(text));
-                if (continuation.status !== 'none')
-                    receipt.continuation = continuation;
-                if (continuation.status === 'applied') {
-                    receipt.mode = 'rules';
-                    const proposed = { action: continuation.topicId === runningId ? 'KEEP' : 'SWAP',
-                        contextId: continuation.topicId, reason: 'continuation-' + continuation.kind };
-                    if (continuation.topicId !== runningId)
-                        return proposed;
-                    const route = this.store.plan(message.id, gateway.id, this.config.gatewayKey, proposed, false);
-                    receipt.trace = { ...newRoutingTrace(), initial: proposed, final: route.decision };
-                    receipt.callDetails = [];
-                    this.store.recordRouteDetail(message.id, redactRoutingText(text).slice(0, 160), receipt);
-                    return undefined;
-                }
-                if (continuation.status === 'none' && continuesCurrent(text))
-                    return undefined;
+            const continuation = this.resolveContinuation(gateway, text, topics, runningId, contexts, true);
+            if (continuation.status !== 'none')
+                receipt.continuation = continuation;
+            if (continuation.status === 'applied') {
+                receipt.mode = 'rules';
+                if (continuation.temporary)
+                    receipt.temporary = continuation.temporary;
+                const proposed = { action: continuation.topicId === runningId ? 'KEEP' : 'SWAP',
+                    contextId: continuation.topicId, reason: 'continuation-' + continuation.kind };
+                if (continuation.topicId !== runningId)
+                    return proposed;
+                const route = this.store.plan(message.id, gateway.id, this.config.gatewayKey, proposed, false);
+                receipt.trace = { ...newRoutingTrace(), initial: proposed, final: route.decision };
+                receipt.callDetails = [];
+                this.store.recordRouteDetail(message.id, redactRoutingText(text).slice(0, 160), receipt);
+                return undefined;
             }
+            if (continuation.status === 'none' && continuesCurrent(text))
+                return undefined;
             if (temporaryArithmetic(text)) {
                 receipt.mode = 'rules';
                 receipt.temporary = this.bindings.temporaryReturn(topics, runningId);
@@ -3816,7 +3861,7 @@ export default class TheOne extends Service {
         if (proposed.action === 'CREATE' && this.catalog?.incomplete && !proposed.historyIndependent)
             return undefined;
         if (proposed.action === 'CREATE' && proposed.aside === true)
-            receipt.temporary = this.bindings.temporaryReturn(new Set(contexts.map(context => context.id)), runningId);
+            receipt.temporary = { ...this.bindings.temporaryReturn(new Set(contexts.map(context => context.id)), runningId), kind: 'model_aside' };
         return proposed;
     }
     /**
@@ -4160,7 +4205,7 @@ export default class TheOne extends Service {
         const original = decision.correctionOf ? events.find(event => event.type === 'user/message' && event.data.id === decision.correctionOf) : last;
         if (original?.type !== 'user/message')
             return undefined;
-        return { id: original.data.id, contextId: decision.contextId,
+        return { id: original.data.id, answeredId: last.data.id, contextId: decision.contextId,
             text: original.data.content.filter(block => block.type === 'text').map(block => block.text).join('\n') };
     }
     /**
@@ -4920,12 +4965,20 @@ export default class TheOne extends Service {
             topicTurn(gateway.session.snapshotEvents(), messageId).changes.length > 0;
     }
     /** The misrouted message, handed to the right topic with the user's correction. */
-    correctedInput(gateway, messageId, correction) {
+    correctedInput(gateway, messageId, correction, resolvedAlternative = false) {
         const event = gateway.session.snapshotEvents().find(item => item.type === 'user/message' && item.data.id === messageId);
         if (event?.type !== 'user/message')
             return undefined;
         const note = correction.content.filter(block => block.type === 'text').map(block => block.text).join('\n').trim();
         const caution = this.alreadyActed(gateway, messageId) ? '此前已经尝试过外部操作。本轮只更正对话归属并回答，不要重复执行或撤销任何改动。' : '';
+        // Relative language is anchored in main chat. Replaying "the other one"
+        // inside the selected topic would reverse the correction a second time.
+        if (resolvedAlternative) {
+            const anchor = /\p{Script=Han}/u.test(note)
+                ? '用户已确认下列问题指的是本话题中讨论的对象。按本话题已有信息回答，遵守原问题的输出格式和工具限制。'
+                : 'The user confirmed that the question below refers to the subject of this conversation. Answer it here, keeping its output format and tool restrictions.';
+            return createUserMessage({ source: correction.source, content: [{ type: 'text', text: anchor + caution + '\n\n' }, ...event.data.content] });
+        }
         return createUserMessage({ source: correction.source, content: [...event.data.content,
                 { type: 'text', text: `\n\n（这条消息先前被分到了别的话题，用户更正后交给这里处理${note ? `。用户的更正：${note}` : ''}）${caution}` }] });
     }
@@ -5019,7 +5072,7 @@ export default class TheOne extends Service {
         await handle.dispose();
         const id = this.store.branchTopic(context.id, title, sessionId, header.cwd);
         this.store.addSource(id, sessionId);
-        this.store.mount(this.config.gatewayKey, id);
+        this.selectTopic(id);
         this.stowWhenIdle(sessionId);
         // Say it in main chat, where the user is: the branch continues from that answer.
         live?.followup(createUserMessage({ source: { kind: 'theone-note', form: 'notice' }, content: [{ type: 'text', text: zh
