@@ -106,7 +106,7 @@ test('the update endpoint installs, then switches the bundle off and on so DSH l
     app.ctx.provide('hmr'); app.ctx.set('hmr', {})
     // This copy reports itself as installed from GitHub, one version behind.
     Object.defineProperty(app.ctx.theone, 'updater', { value: new Updater('0.0.1', () => 'github:YunongDai2005/dsh-theone', github('9.9.9')) })
-    const connection = new HostConnectionService(app.ctx, [], undefined as never)
+    const connection = new HostConnectionService(app.ctx, [])
     const handler = peered(connection)
     await new Promise<void>(resolve => setImmediate(resolve))
     const checked = await (await handler.fetch(new Request('http://dsh.internal/api/theone/update'))).json() as { available: boolean }

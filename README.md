@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-theone"><img alt="npm" src="https://img.shields.io/npm/v/dsh-theone?color=a75b1e&label=npm"></a>
-  <img alt="DSH 0.2.x" src="https://img.shields.io/badge/DSH-0.2.x-a75b1e">
+  <img alt="DSH 0.4.0-rc.1" src="https://img.shields.io/badge/DSH-0.4.0--rc.1-a75b1e">
   <img alt="免费开源 MIT" src="https://img.shields.io/badge/免费开源-MIT-3c873a">
   <img alt="中文 / English" src="https://img.shields.io/badge/界面-中文%20%2F%20English-4a7fb5">
 </p>
@@ -69,7 +69,9 @@
 2. 打开 **插件 → 添加插件**，填 `dsh-theone`，点安装。
 3. 点左侧 **TheOne · 主聊天**，开始说话。
 
-兼容 DSH 0.2 系列（`0.2.0-rc.2` 起）与 Node.js 24，界面跟随 DSH 的语言（简体中文 / English）。有新版本时，TheOne 入口右边会出现下载图标，点一下就更新。
+支持 DSH `0.4.0-rc.1`、`0.3.0-rc.5` 和从 `0.2.0-rc.2` 起的 0.2 系列。用命令行运行 DSH `0.4.0-rc.1` 时，请选用 Node.js 24.22.3 以上的 24.x 版本，或 26.13.1 及以上版本。
+
+界面跟随 DSH 的语言（简体中文 / English）。有新版本时，点击 TheOne 入口右侧的下载图标即可更新。
 
 <details>
 <summary><b>第一次用 DSH？手把手来一遍</b></summary>
@@ -128,6 +130,8 @@ DSH 默认只安装发布满 24 小时的版本，这是它的安全规则，不
 在话题工作区页面底部点「反馈」，会带上版本和诊断信息（不含聊天内容），发送前能看到全部内容。也可以进 QQ 群 1080980184，或者发邮件到 [theone@yulid.org](mailto:theone@yulid.org)。
 
 ## 最近更新
+
+0.5.0 适配 DSH 0.4.0-rc.1。在主聊天里换模型后，原话题会带着进度继续。主聊天能显示话题专用工具的执行结果，还能识别同一工作区里的多个项目目录。开启历史整理后，路由可以通过 DSH 的新搜索服务找回旧话题。
 
 0.4.7 修复了新版 DSH 的工具调用错误，也修复了话题已保存进度、主聊天却提示工具不存在的问题。新装和升级用户都可以看到四页新版介绍。
 

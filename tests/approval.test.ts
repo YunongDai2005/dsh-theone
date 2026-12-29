@@ -16,7 +16,7 @@ test('a Worker tool approval is asked on the main-chat card for that call and it
   const asked: { agent: string; toolName: string; callId?: string; display?: string }[] = []
   let outcome: string | undefined
   try {
-    const handler = peered(new HostConnectionService(app.ctx, [], undefined as never))
+    const handler = peered(new HostConnectionService(app.ctx, []))
     await new Promise<void>(resolve => setImmediate(resolve))
     await app.ctx.plugin(UserApproval, { policy: 'ask' })
     // Stands in for the browser answerer, which only answers for the session it shows.

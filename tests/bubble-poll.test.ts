@@ -63,7 +63,7 @@ for (const boundary of ['before', 'after']) test('registration recheck closes th
 test('plugin teardown releases requests before the database closes; unregister alone cannot do this', { timeout: 15000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-bubble-dispose-')), app = await harness(root)
   try {
-    const connection = new HostConnectionService(app.ctx, [], undefined as never), handler = peered(connection)
+    const connection = new HostConnectionService(app.ctx, []), handler = peered(connection)
     await new Promise<void>(resolve => setImmediate(resolve))
     app.ctx.theone.store.rememberGateway('test-gateway', app.gateway.id)
     const initial = app.ctx.theone.bubbles.read({ gatewayId: app.gateway.id }); if (initial.kind !== 'update') throw new Error('missing head')
@@ -93,7 +93,7 @@ test('unregistering a host route leaves its existing request alive until its sig
   const root = await mkdtemp(join(tmpdir(), 'theone-bubble-unregister-')), app = await harness(root)
   const aggregator = new BubbleAggregator('test', view, () => ['main'])
   try {
-    const connection = new HostConnectionService(app.ctx, [], undefined as never), handler = peered(connection)
+    const connection = new HostConnectionService(app.ctx, []), handler = peered(connection)
     const q = query(aggregator), abort = new AbortController()
     const unregister = connection.fetch.register({ path: '/api/bubble-probe', methods: ['GET'], requestBody: 'buffered',
       fetch: async request => { try { return Response.json(await aggregator.poll(q, request.signal)) } catch { return new Response(null, { status: 499 }) } } })

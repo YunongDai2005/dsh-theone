@@ -8,6 +8,23 @@ compares a topic session with an ordinary DSH session doing the same thing.
 
 Run them before a release that touches how topic sessions are created, resumed or run.
 
+## DSH 0.4.0-rc.1 release checks
+
+Use Node.js 24.22.3 or later in the 24.x line. From the repository root, prepare a separate DSH install and run the packed plugin with a deterministic model.
+
+```sh
+npm ci --ignore-scripts
+npm run pack:plugin
+npm run test:compat
+npm install --prefix .dsh-test/host --ignore-scripts @deepseek-ai/dsh@0.4.0-rc.1
+node scripts/test-cli-plugin.mjs .dsh-test/host --probe
+node e2e/opencode-session-probe.mjs .dsh-test/host
+```
+
+The compatibility checks install the archive on six DSH versions. They also save a compressed topic with the published 0.4.7 plugin on DSH 0.2.2-rc.1 and resume it on the latest tested host. The CLI probe starts separate headless processes and verifies the working directory, tool results and topic isolation through DSH persistence. The OpenCode Go check sends requests to a local test endpoint. Neither probe needs a real provider key.
+
+For the Web profile use a fresh `DSH_HOME`, set `THEONE_PROBE_PROVIDER=theone-probe` and `PROBE_LOG` to a scratch file. Load `probe-models.mjs` as a plugin and choose `theone-probe/deepseek-v3.2` as the DSH default. In main chat, send `[topic:Alpha] [call:theone_update_state] {"state":"saved"}`, then `[topic:Beta] [call:third_party_echo] {"text":"test"}` and `[topic:Alpha] continue`. Restart DSH and send `[topic:Beta] continue`. The log should show two distinct session IDs in the order A, B, A, B.
+
 ## Windows custom-permission regression (2026-10-15)
 
 Baseline: npm `dsh-theone@0.3.33` with `@deepseek-ai/dsh@0.2.0-rc.2`, Node 24.21.0,

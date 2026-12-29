@@ -17,15 +17,9 @@ export async function setupAutoReview() {
   await app.ctx.plugin(SandboxPolicy, { mode: 'workspace-write', workspaceRoot: root })
   await app.ctx.plugin(Approval, { policy: 'ask' })
   app.ctx.provide('shell', { sandboxMode: 'workspace-write' } as never)
-  // DSH 0.2.1's Auto review reads each session's working directory; every session here works in root.
-  app.ctx.provide('workingDirectory', { ensure: async () => root } as never)
-  await app.ctx.plugin(Object.assign((ctx: typeof app.ctx) => { new PermissionPresets(ctx, {
-    presets: {
-      'workspace-write': { sandbox: 'workspace-write', approval: 'ask' },
-      'danger-full-access': { sandbox: 'danger-full-access', approval: 'never' },
-    },
-    defaultPreset: { get: () => 'workspace-write' } as never,
-  }) }, { inject: PermissionPresets.inject }))
+  // All synthetic tools act in the same scratch directory on the local host.
+  app.ctx.provide('workingDirectory', { get: () => root, host: () => undefined, ensure: async () => root, set: async () => root } as never)
+  await app.ctx.plugin(PermissionPresets, { defaultPreset: 'workspace-write' })
   // Mount after TheOne, as a user enabling Auto after startup does.
   const autoPlugin = await app.ctx.plugin(AutoReview)
   let bodies = 0

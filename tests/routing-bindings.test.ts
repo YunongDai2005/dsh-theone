@@ -28,7 +28,7 @@ async function setup() {
   }
   const app = await harness(root, model, { routerMode: 'llm', theoneConfig: { routingShadow: false } })
   app.ctx.theone.store.mount('test-gateway', A)
-  const connection = new HostConnectionService(app.ctx, [], undefined as never)
+  const connection = new HostConnectionService(app.ctx, [])
   await new Promise(resolve => setImmediate(resolve))
   const api = peered(connection)
   const post = async (body: object) => api.fetch(new Request('http://dsh.internal/api/theone/messages', {

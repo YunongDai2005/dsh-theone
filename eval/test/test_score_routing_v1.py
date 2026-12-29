@@ -110,7 +110,13 @@ class RoutingV1ScoreTest(unittest.TestCase):
         base = Path(__file__).resolve().parents[2]
         fixture = json.loads(Path(__file__).with_name('fixtures').joinpath('v0-score-baseline.json').read_text(encoding='utf-8'))
         data = base / 'eval/data/interleave-v0/sessions.jsonl'
-        self.assertEqual(hashlib.sha256(data.read_bytes()).hexdigest(), fixture['corpus_sha256'])
+        # The original Windows fixture was hashed with CRLF. Git stores LF.
+        # Restore that representation on a uniform LF checkout, keeping the
+        # original hash and rejecting content changes or mixed line endings.
+        raw_corpus = data.read_bytes()
+        if b'\r' not in raw_corpus:
+            raw_corpus = raw_corpus.replace(b'\n', b'\r\n')
+        self.assertEqual(hashlib.sha256(raw_corpus).hexdigest(), fixture['corpus_sha256'])
         sessions = score.read_jsonl(data)
         checked = 0
         for record in fixture['records']:

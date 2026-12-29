@@ -6,10 +6,9 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { ReasoningEffortId, type LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { installModelSelection, type ModelSelectionRef } from '@deepseek-ai/dsh-agent'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { ROUTING_PROMPT } from '../src/llm-router.ts'
-import { harness, ask, FixtureModel, textResponse } from './harness.ts'
+import { harness, ask, FixtureModel, textResponse, selectableChat } from './harness.ts'
 
 class VisionReasoningModel extends FixtureModel {
   override async resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
@@ -62,6 +61,55 @@ test('picking another model in main chat makes the Workers use it; main chat sti
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
 })
 
+test('a model change during a tool call keeps the pinned chat routed and updates its existing topic on the next turn', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'theone-model-change-'))
+  const app = await harness(root, undefined, { autoModel: true })
+  try {
+    const chat = await selectableChat(app.ctx)
+    app.ctx.theone.store.rememberGateway('test-gateway', chat.agent.id)
+    chat.select({ provider: 'fixture', model: 'first' })
+    let step = 0
+    app.model.behavior = async function* () {
+      if (step++ === 0) {
+        chat.select({ provider: 'fixture', model: 'second' })
+        const args = '{"state":"in progress"}'
+        yield { type: 'block-start', index: 0, blockType: 'tool-call' }
+        yield { type: 'tool-call-delta', index: 0, id: 'save' as never, name: 'theone_update_state', argumentsDelta: args }
+        yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'save' as never, name: 'theone_update_state', arguments: args } }
+        yield { type: 'finish', reason: { kind: 'tool-calls' } }
+      } else yield* textResponse('done')
+    }
+    const turn = await ask(chat.agent, 'Qwen 那个')
+    assert.equal(turn.output, 'done', JSON.stringify(turn.end))
+    assert.deepEqual(turn.events.flatMap(e => e.type === 'request/header' ? [e.data.header.config.provider] : []), ['theone', 'theone'])
+    assert.equal((await ask(chat.agent, '继续 Qwen 那个')).output, 'done')
+    assert.deepEqual(app.model.requests.map(r => r.model), ['first', 'first', 'second'])
+    const topic = app.ctx.theone.store.contexts().find(c => c.id === 'ctx_qwen_9070xt')!
+    assert.equal(topic.lastState, 'in progress')
+    assert.ok(app.model.requests.every(r => r.sessionId === topic.workingSessionId))
+  } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+test('a headless runner with no preset uses the command workspace for a new topic', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'theone-headless-'))
+  const app = await harness(root, undefined, { cwd: root })
+  try {
+    app.ctx.provide('headlessStartup')
+    app.ctx.set('headlessStartup', { json: true })
+    app.ctx.provide('agentPresets')
+    app.ctx.set('agentPresets', {
+      composedPreset: () => undefined,
+      resolve: async () => { throw new Error('No default agent preset') },
+      mount: async () => { throw new Error('No preset to mount') },
+    })
+    const turn = await ask(app.gateway, 'Qwen 那个')
+    assert.equal(turn.end?.data.reason.kind, 'completed', JSON.stringify(turn.end))
+    const worker = app.ctx.agents.get(app.model.requests[0].sessionId!)!
+    assert.equal(worker.session.header.cwd, root)
+    assert.equal(worker.session.header.agentPreset, undefined)
+  } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
+})
+
 test('the reply limit applies per step, so a long multi-step task is not cut off by its total', { timeout: 30000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-controls-limit-'))
   const app = await harness(root, undefined, { theoneConfig: { maxResponseChars: 128 } })
@@ -111,18 +159,16 @@ test("the Worker takes main chat's permission mode before each reply", { timeout
 test('a session that used TheOne and switched back to an ordinary model runs its own tools again', { timeout: 30000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-controls-switch-'))
   const app = await harness(root)
-  const selection: ModelSelectionRef = { current: { provider: 'theone', model: 'gateway' }, assembled: undefined }
   let runs = 0
   try {
     app.ctx.tools.register(defineTool({ name: 'own_tool', description: 'Synthetic tool', parameters: {},
       output: { schema: { type: 'string' }, render: (_args, value: string) => [{ type: 'text', text: value }] },
       execute: async () => `ran ${++runs}` }))
-    const handle = await app.ctx.agents.create({ sessionId: SessionId(randomUUID()), agentOptions: { provider: 'fixture', model: 'fixture' },
-      setup: agentCtx => { installModelSelection(agentCtx, selection) } })
+    const handle = await selectableChat(app.ctx)
     app.model.behavior = async function* () { yield* textResponse('经由 TheOne') }
     assert.equal((await ask(handle.agent, 'Qwen 那个')).output, '经由 TheOne')
     assert.ok(app.ctx.theone.store.isGateway(handle.agent.id))
-    selection.current = { provider: 'fixture', model: 'fixture' }
+    handle.select({ provider: 'fixture', model: 'fixture' })
     let step = 0
     app.model.behavior = async function* () {
       if (step++ === 0) {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { randomUUID } from 'node:crypto'
+import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import * as AutoReview from '@deepseek-ai/dsh-experimental-auto-review'
@@ -62,23 +63,37 @@ test('nested delegated children use their own review identity, unrelated lineage
   try {
     await ask(app.gateway, 'Qwen 那个')
     const topic = app.ctx.theone.store.contexts().find(c => c.id === 'ctx_qwen_9070xt')!
-    let parent = app.ctx.agents.get(SessionId(topic.workingSessionId))!
-    for (let depth = 0; depth < 2; depth++) {
-      const child = (await parent.ctx.agents.create({ sessionId: SessionId(randomUUID()), parentAgent: parent,
-        agentOptions: { provider: 'fixture', model: 'fixture' }, meta: { cwd: app.root, parentSession: parent.id } })).agent
-      assert.ok(app.ctx.agents.isOwnedBy(child.id, parent))
-      app.ctx.permissionPresets.set(child.session, 'auto')
-      const result = await ask(child, 'Run the probe')
-      assert.equal(app.reviews.at(-1)?.sessionId, child.id)
-      assert.match(result.output, /PROBE_EXECUTED/)
-      parent = child
+    const worker = app.ctx.agents.get(SessionId(topic.workingSessionId))!
+    await app.ctx.plugin(SubagentRuntime, { maxDepth: 3 })
+    app.ctx.subagents.registerProvider({ name: 'fixture', inheritsParentContext: false, continuable: true,
+      capabilities: { agentOptions: true, agentPreset: true, depthLimit: true } })
+    const start = (parent: typeof worker) => app.ctx.subagents.startActivation({ parent, provider: 'fixture', label: 'Review fixture',
+      prompt: [{ type: 'text', text: 'Run the probe' }], childId: SessionId(randomUUID()), delivery: 'caller',
+      agentOptions: { provider: 'fixture', model: 'fixture' }, signal: AbortSignal.timeout(5000) })
+    const behavior = app.model.behavior!
+    const children = new Set<string>()
+    app.model.behavior = async function* (options) {
+      if (options.sessionId && options.purpose !== 'auto-review' && !children.has(options.sessionId) && children.size < 2) {
+        const child = app.ctx.agents.get(SessionId(options.sessionId))!
+        assert.equal(app.ctx.subagents.rootOf(child), worker)
+        children.add(child.id)
+        if (children.size === 1) await (await start(child)).result
+      }
+      yield* behavior(options)
     }
+    const first = await start(worker)
+    const completed = await first.result
+    assert.match(JSON.stringify(completed.output), /PROBE_EXECUTED/, JSON.stringify(completed))
+    assert.equal(children.size, 2)
+    assert.deepEqual(new Set(app.reviews.slice(1).map(review => review.sessionId)), children)
     // Persisted ancestry alone must not claim an unrelated runtime root.
     const other = (await app.ctx.agents.create({ sessionId: SessionId(randomUUID()),
-      agentOptions: { provider: 'fixture', model: 'fixture' }, meta: { cwd: app.root, parentSession: parent.id } })).agent
+      agentOptions: { provider: 'fixture', model: 'fixture' }, meta: { cwd: app.root, parentSession: first.childId } })).agent
     app.ctx.permissionPresets.set(other.session, 'auto')
-    assert.match((await ask(other, 'Run the probe')).output, /MissingSessionID/)
-    assert.equal(app.bodies(), 3)
+    assert.equal(app.ctx.subagents.rootOf(other), other)
+    assert.match((await ask(other, 'Run the probe')).output, /PROBE_EXECUTED/)
+    assert.equal(app.reviews.at(-1)?.sessionId, other.id)
+    assert.equal(app.bodies(), 4)
   } finally { await app.close() }
 })
 
@@ -104,13 +119,12 @@ for (const runtime of ['rootOf', 'rootOf throws', 'no ownership API'] as const) 
       }
       for (const agent of [child, other]) app.ctx.permissionPresets.set(agent.session, 'auto')
       const delegated = await ask(child, 'Run the probe')
-      if (runtime === 'rootOf') {
-        assert.equal(app.reviews.at(-1)?.sessionId, child.id)
-        assert.match(delegated.output, /PROBE_EXECUTED/)
-      } else assert.match(delegated.output, /MissingSessionID/)
+      assert.equal(app.reviews.at(-1)?.sessionId, child.id)
+      assert.match(delegated.output, /PROBE_EXECUTED/)
       const unrelated = await ask(other, 'Run the probe')
       assert.doesNotMatch(unrelated.output, /is not a function/)
-      assert.match(unrelated.output, /MissingSessionID/)
+      assert.match(unrelated.output, /PROBE_EXECUTED/)
+      assert.equal(app.reviews.at(-1)?.sessionId, other.id)
     } finally { await app.close() }
   })
 }

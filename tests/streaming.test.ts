@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ToolCallId, resolveRetryPolicy, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { onWorkerRetry } from '../src/host-compat.ts'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { harness, ask, FixtureModel, textResponse } from './harness.ts'
 
@@ -60,7 +61,7 @@ test('a Worker retry after live text redoes the main-chat attempt, showing only 
   const app = await harness(root,new RetryingModel())
   const visible = Promise.withResolvers<void>(), fail = Promise.withResolvers<void>()
   let attempts = 0
-  app.ctx.on('agent/request-error',async (payload,next) => payload.failure.code === 'STREAM_TEST_RETRY' && attempts === 1 ? {kind:'retry' as const} : next())
+  onWorkerRetry(app.ctx, (_agent, code) => code === 'STREAM_TEST_RETRY' && attempts === 1)
   app.ctx.on('agent/assistant-stream',({agent,frame}) => {
     if (agent.id === app.gateway.id && frame.type === 'chunk' && frame.chunk.type === 'text-delta') visible.resolve()
   })

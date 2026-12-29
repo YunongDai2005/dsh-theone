@@ -18,7 +18,7 @@ async function setup(root: string) {
   await app.ctx.plugin(JsonStorage, { root: join(root, 'workspace-store') })
   await app.ctx.plugin(StorageDomain, { backend: 'json' })
   await app.ctx.plugin(WorkspaceRegistry)
-  const connection = new HostConnectionService(app.ctx, [], undefined as never)
+  const connection = new HostConnectionService(app.ctx, [])
   const handler = peered(connection)
   await new Promise<void>(resolve => setImmediate(resolve))
   const prepare = (sessionId: string) => handler.fetch(new Request('http://dsh.internal/api/theone/gateway/prepare', {

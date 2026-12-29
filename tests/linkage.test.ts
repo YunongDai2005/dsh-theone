@@ -231,7 +231,7 @@ test('the topic directory shows links with reasons and saves the user’s correc
   const root = await mkdtemp(join(tmpdir(), 'theone-link-api-'))
   const app = await harness(root)
   try {
-    const handler = peered(new HostConnectionService(app.ctx, [], undefined as never))
+    const handler = peered(new HostConnectionService(app.ctx, []))
     await new Promise(resolve => setTimeout(resolve, 10))
     const call = async (path: string, body?: object) => (await handler.fetch(new Request(`http://dsh.internal/api/theone/${path}`,
       body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}))).json()

@@ -1,11 +1,12 @@
 import { Context } from '@deepseek-ai/cordis'
 import DefaultModel from '@deepseek-ai/dsh-agent-default-model'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import type { Agent } from '@deepseek-ai/dsh-agent'
+import { installModelSelection, type Agent, type ModelSelection } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import LlmRuntime, { LlmAdapter, createUserMessage, resolveRetryPolicy } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import * as Session from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
@@ -53,19 +54,27 @@ export async function harness(root: string, model = new FixtureModel(), options:
   const ctx = new Context()
   try {
     await ctx.plugin(LlmRuntime)
+    // The packed-plugin matrix also runs this harness on DSH 0.2, where
+    // the store and session data provider lived in dsh-session.
+    const legacy = 'default' in Session ? Session.default as typeof import('@deepseek-ai/dsh-session-store').default : undefined
+    const SessionStore = legacy ?? (await import('@deepseek-ai/dsh-session-store')).default
     await ctx.plugin(SessionStore)
+    const persistence = 'default' in Persistence ? Persistence.default as typeof Persistence : Persistence
+    await ctx.plugin(persistence, { root: join(root, 'sessions'), compression: options.compression ?? 'none' })
+    if (!legacy) await ctx.plugin((await import('@deepseek-ai/dsh-session-data-persisted')).default)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false, includeRuntimeContext: false, personaPrefix: 'Test assistant.' })
     await ctx.plugin(Tools)
     // Newer hosts mount their tool executor separately from the registry.
-    if ('setExecutor' in ctx.tools) {
+    if ('setRoot' in ctx.tools) {
+      await ctx.plugin(await import('@deepseek-ai/dsh-tool-registry-native'))
+    } else if ('setExecutor' in ctx.tools) {
       const nativeExecutor = '@deepseek-ai/dsh-tool-executor-native'
       await ctx.plugin(await import(nativeExecutor))
     }
     await ctx.plugin(AgentRegistry)
-    await ctx.plugin(Persistence, { root: join(root, 'sessions'), compression: options.compression ?? 'none' })
     await ctx.plugin(SessionQuery, { path: options.queryPath ?? join(root, 'fts.db') })
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop)
     ctx.llm.registerAdapter(['fixture'], model)
     await ctx.plugin(DefaultModel, { provider: options.defaultProvider ?? 'fixture', model: options.defaultProvider === 'theone' ? 'gateway' : 'fixture' })
     await ctx.plugin(TheOne, {
@@ -83,6 +92,27 @@ export async function harness(root: string, model = new FixtureModel(), options:
     })).agent
     return { ctx, gateway, model, close: () => ctx.fiber.dispose() }
   } catch (error) { await ctx.fiber.dispose(); throw error }
+}
+
+// Exercise the host's own Web-selection API on each side of DSH's migration.
+export async function selectableChat(ctx: Context) {
+  const ref = { current: { provider: 'theone', model: 'gateway' } as ModelSelection, assembled: undefined }
+  const { agent } = await ctx.agents.create({
+    sessionId: SessionId(randomUUID()), agentOptions: { provider: 'fixture', model: 'fixture' },
+    setup(scope, agent) {
+      if (agent.model) {
+        installModelSelection(scope)
+        agent.model.select(ref.current)
+      } else {
+        const install: (ctx: Context, selection: typeof ref) => void = installModelSelection
+        install(scope, ref)
+      }
+    },
+  })
+  return { agent, select(choice: ModelSelection) {
+    if (agent.model) agent.model.select(choice)
+    else ref.current = choice
+  } }
 }
 
 export async function ask(agent: Agent, text: string) {

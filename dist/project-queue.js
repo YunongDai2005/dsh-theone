@@ -1,12 +1,9 @@
-import { existsSync, realpathSync } from 'node:fs';
+import { physicalPath } from "./workspace-folders.js";
+import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 /** Canonical repository root, or workspace root when it is not a Git checkout. */
 export function projectKey(folder) {
-    let path = resolve(folder);
-    try {
-        path = realpathSync(path);
-    }
-    catch { /* A new workspace may not exist yet. */ }
+    let path = physicalPath(resolve(folder));
     let cursor = path;
     for (;;) {
         if (existsSync(join(cursor, '.git'))) {

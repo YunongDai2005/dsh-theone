@@ -60,7 +60,7 @@ test('closed notices stay closed, and the setting turns notices off', { timeout:
   const app = await harness(root)
   try {
     Object.defineProperty(app.ctx.theone, 'noticeBoard', { value: new NoticeBoard('0.3.13', 'https://example.test/n.json', (async () => new Response(JSON.stringify(file))) as typeof fetch) })
-    const connection = new HostConnectionService(app.ctx, [], undefined as never)
+    const connection = new HostConnectionService(app.ctx, [])
     const handler = peered(connection)
     await new Promise<void>(resolve => setImmediate(resolve))
     const read = async (init?: RequestInit) => (await (await handler.fetch(new Request('http://dsh.internal/api/theone/notices', init))).json()) as { notices: { id: string }[] }
@@ -81,7 +81,7 @@ test('the getting-started card shows until closed, also with notices turned off'
   const app = await harness(root)
   try {
     Object.defineProperty(app.ctx.theone, 'noticeBoard', { value: new NoticeBoard('0.3.13', 'https://example.test/n.json', (async () => new Response(JSON.stringify(file))) as typeof fetch) })
-    const connection = new HostConnectionService(app.ctx, [], undefined as never)
+    const connection = new HostConnectionService(app.ctx, [])
     const handler = peered(connection)
     await new Promise<void>(resolve => setImmediate(resolve))
     const read = async (init?: RequestInit) => (await (await handler.fetch(new Request('http://dsh.internal/api/theone/notices', init))).json()) as { notices: { id: string }[]; onboarding: boolean; setup: boolean; news: boolean }

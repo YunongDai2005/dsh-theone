@@ -26,7 +26,7 @@ for (const routeNotice of ['switch', 'hidden'] as const) test(`"Continue chattin
     await app.ctx.plugin(JsonStorage, { root: join(root, 'workspace-store') })
     await app.ctx.plugin(StorageDomain, { backend: 'json' })
     await app.ctx.plugin(WorkspaceRegistry)
-    const handler = peered(new HostConnectionService(app.ctx, [], undefined as never))
+    const handler = peered(new HostConnectionService(app.ctx, []))
     await new Promise<void>(resolve => setImmediate(resolve))
     const post = (path: string, body: unknown) => handler.fetch(new Request(`http://dsh.internal/api/theone/${path}`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }))

@@ -13,8 +13,10 @@ export async function verifyWorkerEvidence(root, runtime) {
   try {
     const gpu = db.prepare("SELECT working_session_id FROM contexts WHERE id = 'gpu'").get().working_session_id
     const paper = db.prepare("SELECT working_session_id FROM contexts WHERE id = 'paper'").get().working_session_id
-    await ctx.plugin(sessions.default)
-    await ctx.plugin(persistence.default, { root: join(root, 'home/sessions') })
+    await ctx.plugin(sessions.default ?? (await module('dsh-session-store')).default)
+    await ctx.plugin(persistence.default ?? persistence, { root: join(root, 'home/sessions') })
+    if (!sessions.default) await ctx.plugin((await module('dsh-session-data-persisted')).default)
+    await ctx.plugin((await module('dsh-session-projection')).default)
     await ctx.plugin(query.default, { path: ':memory:' })
     const worker = await ctx.sessionQuery.readSession(sessions.SessionId(gpu))
     assert.equal(worker.session.cwd, join(root, 'workspace'))

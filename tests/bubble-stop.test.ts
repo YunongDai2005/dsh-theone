@@ -11,7 +11,7 @@ import { ROUTING_PROMPT } from '../src/llm-router.ts'
 
 const say = (text: string) => createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] })
 async function api(app: Awaited<ReturnType<typeof harness>>) {
-  const handler = peered(new HostConnectionService(app.ctx, [], undefined as never))
+  const handler = peered(new HostConnectionService(app.ctx, []))
   await new Promise<void>(resolve => setImmediate(resolve))
   return async (workItemId: string) => {
     const res = await handler.fetch(new Request('http://dsh.internal/api/theone/topics', { method: 'POST',

@@ -6,7 +6,10 @@ import DefaultModel from '@deepseek-ai/dsh-agent-default-model'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import LlmRuntime, { LlmAdapter, createUserMessage, resolveRetryPolicy } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionData from '@deepseek-ai/dsh-session-data-persisted'
+import * as NativeTools from '@deepseek-ai/dsh-tool-registry-native'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
@@ -23,6 +26,20 @@ import TheOne, { TERMS_PROMPT } from '../../dist/index.js'
 import { ROUTING_PROMPT } from '../../dist/llm-router.js'
 import { CARD_PROMPT } from '../../dist/topic-memory.js'
 import { materializeSnapshot } from '../../dist/routing-experiments.js'
+
+async function mountReplayHost(ctx, root) {
+  await ctx.plugin(LlmRuntime)
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(Persistence, { root: join(root, 'sessions'), compression: 'none' })
+  await ctx.plugin(PersistedSessionData)
+  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false, includeRuntimeContext: false, personaPrefix: 'Replay assistant.' })
+  await ctx.plugin(Tools)
+  await ctx.plugin(NativeTools)
+  await ctx.plugin(AgentRegistry)
+  await ctx.plugin(SessionQuery, { path: join(root, 'fts.db') })
+  await ctx.plugin(AgentLoop)
+}
 
 function* textResponse(text, usage) {
   yield { type: 'block-start', index: 0, blockType: 'text' }
@@ -139,15 +156,7 @@ export async function routeSession(session, options = {}) {
       summary: thread.description || thread.title, entities: [], keywords: [], lastState: 'waiting' })) : [])
     const descriptorPath = join(root, 'contexts.json')
     await writeFile(descriptorPath, JSON.stringify(catalog))
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false, includeRuntimeContext: false, personaPrefix: 'Replay assistant.' })
-    await ctx.plugin(Tools)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(Persistence, { root: join(root, 'sessions'), compression: 'none' })
-    await ctx.plugin(SessionQuery, { path: join(root, 'fts.db') })
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await mountReplayHost(ctx, root)
     ctx.llm.registerAdapter(['replay'], model)
     await ctx.plugin(DefaultModel, { provider: 'replay', model: client.model ?? 'fixture' })
     await ctx.plugin(TheOne, { databasePath: join(root, 'contexts.db'), contextsPath: descriptorPath, gatewayKey,
@@ -196,15 +205,7 @@ export async function routeSession(session, options = {}) {
 async function openEventRuntime(root, client, { cards, routingShadow, variant, cacheSalt }, instance) {
   const ctx = new Context(), model = new ReplayModel(client, cacheSalt)
   try {
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false, includeRuntimeContext: false, personaPrefix: 'Replay assistant.' })
-    await ctx.plugin(Tools)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(Persistence, { root: join(root, 'sessions'), compression: 'none' })
-    await ctx.plugin(SessionQuery, { path: join(root, 'fts.db') })
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await mountReplayHost(ctx, root)
     ctx.llm.registerAdapter(['replay'], model)
     await ctx.plugin(DefaultModel, { provider: 'replay', model: client.model ?? 'fixture' })
     await ctx.plugin(TheOne, { databasePath: join(root, 'contexts.db'), contextsPath: join(root, 'contexts.json'), gatewayKey: 'replay',
@@ -212,7 +213,7 @@ async function openEventRuntime(root, client, { cards, routingShadow, variant, c
       maxDescriptorChars: 4000, maxResponseChars: 100000, topicCards: cards, factLinks: true, routingShadow, routingVariant: variant })
     await ctx.theone.catalog.close()
     const gateway = (await ctx.agents.create({ sessionId: SessionId(randomUUID()), agentOptions: { provider: 'theone', model: 'gateway' } })).agent
-    const connection = new HostConnectionService(ctx, [], undefined)
+    const connection = new HostConnectionService(ctx, [])
     const handler = connection.createSharedFetchHandler('/api')
     await new Promise(resolve => setImmediate(resolve))
     return { ctx, model, gateway, instance, connection, handler }

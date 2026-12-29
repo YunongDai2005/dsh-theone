@@ -19,7 +19,7 @@ test('ongoing tasks are off by default: no new tasks, and existing ones wait wit
   let app = await harness(root, undefined, tasksOn)
   try {
     app.ctx.theone.store.rememberGateway('test-gateway', app.gateway.id)
-    const handler = peered(new HostConnectionService(app.ctx, [], undefined as never))
+    const handler = peered(new HostConnectionService(app.ctx, []))
     await new Promise(resolve => setImmediate(resolve))
     const send = (body: unknown) => handler.fetch(new Request('http://dsh.internal/api/theone/tasks', {
       method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://dsh.internal' }, body: JSON.stringify(body),
@@ -28,7 +28,7 @@ test('ongoing tasks are off by default: no new tasks, and existing ones wait wit
     const { id } = await (await send(input)).json() as { id: string }
     await app.close()
     app = await harness(root)
-    const off = peered(new HostConnectionService(app.ctx, [], undefined as never))
+    const off = peered(new HostConnectionService(app.ctx, []))
     await new Promise(resolve => setImmediate(resolve))
     const refused = await off.fetch(new Request('http://dsh.internal/api/theone/tasks', {
       method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://dsh.internal' }, body: JSON.stringify({ ...input, requestId: 'request-2' }),
@@ -52,7 +52,7 @@ test('task API persists user requests, deduplicates retries and rejects cross-or
   let app = await harness(root, undefined, tasksOn)
   try {
     app.ctx.theone.store.rememberGateway('test-gateway', app.gateway.id)
-    const handler = peered(new HostConnectionService(app.ctx, [], undefined as never))
+    const handler = peered(new HostConnectionService(app.ctx, []))
     await new Promise(resolve => setImmediate(resolve))
     const send = (body: unknown, origin = 'http://dsh.internal') => handler.fetch(new Request('http://dsh.internal/api/theone/tasks', {
       method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify(body),

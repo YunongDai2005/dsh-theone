@@ -121,7 +121,7 @@ test('real DSH preserves topic history through hiding, continued work and restar
     await app.ctx.plugin(JsonStorage, { root: join(root, 'workspace-store') })
     await app.ctx.plugin(StorageDomain, { backend: 'json' })
     await app.ctx.plugin(WorkspaceRegistry)
-    const handler = peered(new HostConnectionService(app.ctx, [], undefined as never))
+    const handler = peered(new HostConnectionService(app.ctx, []))
     await tick()
     const setHidden = async (hideTopicSessions: boolean) => {
       const snapshot = await app.ctx.theone.settingsSnapshot()

@@ -248,7 +248,7 @@ export class DshRouter {
     async decide(input, signal, sessionId, options = {}) {
         signal?.throwIfAborted();
         const payload = routingPayload(input);
-        const selection = this.selection();
+        const selection = this.selection(sessionId);
         if (!selection.provider || !selection.model)
             throw new RouterFailure('ROUTER_MODEL_MISSING');
         if (selection.provider === 'theone')

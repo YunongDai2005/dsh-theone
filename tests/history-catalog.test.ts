@@ -16,7 +16,7 @@ test('native catalog routes use buffered HTTP reads, validate mounts and withdra
   const root = await mkdtemp(join(tmpdir(), 'theone-catalog-http-'))
   const app = await harness(root)
   // Already-authenticated dispatch: the test covers the native registry and body bridge contract.
-  const connection = new HostConnectionService(app.ctx, [], undefined as never)
+  const connection = new HostConnectionService(app.ctx, [])
   const handler = peered(connection)
   try {
     await new Promise<void>(resolve => setImmediate(resolve))
@@ -501,5 +501,49 @@ test('a topic the user deleted counts as handled, so the catalog completes when 
     assert.equal(catalog.snapshot().contexts.some(c => c.title === '显卡部署'), false)
     assert.equal(catalog.snapshot().status.pending, 0)
     assert.equal(catalog.incomplete, false)
+  } finally { await catalog.close(); await app.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+test('standalone DSH search ranks only the authorized part of a mixed session, with the legacy index closed', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'theone-standalone-search-'))
+  const app = await harness(root, fixture())
+  const store = app.ctx.theone.store
+  const catalog = new HistoryCatalog(app.ctx, store, () => ({ provider: 'fixture', model: 'fixture' }), 60000, 64, true)
+  try {
+    const session = await source(app, root, 'beforemarker', '星河蓝图')
+    await app.ctx.sessions.flush(session.session)
+    const turns = session.session.snapshotEvents().filter(e => e.type === 'user/message' && e.data.source.kind === 'user')
+    assert.equal(turns.length, 2)
+    store.seed([...Array.from({ length: 20 }, (_, i) => 'filler-' + i), 'zz-first', 'zz-last'].map(id =>
+      ({ id, title: id, summary: 'other', entities: [], keywords: [], lastState: '' })))
+    for (const [i, id] of ['zz-first', 'zz-last'].entries())
+      store.addSource(id, session.id, { startSeq: turns[i].seq, endSeq: turns[i].seq })
+    const Search = (await import('@deepseek-ai/dsh-session-search-sqlite')).default
+    await app.ctx.plugin(Search, { indexPath: ':memory:', warmup: false })
+    const search = app.ctx.sessionSearch
+    const runSearch = search.search.bind(search)
+    const requests: (readonly string[])[] = []
+    search.search = (query, options) => { requests.push(query.includeSessionIds ?? []); return runSearch(query, options) }
+    let legacy = 0
+    app.ctx.sessionQuery.searchSessions = async () => { legacy++; throw new Error('The Web query index is closed') }
+    const rank = async () => (await catalog.candidates('星河蓝图')).map(t => t.id)
+    assert.ok(!(await rank()).includes('zz-last'))
+    assert.ok(!requests.at(-1)?.includes(session.id))
+    store.setCatalogConsent('granted')
+    const ranked = await rank()
+    assert.ok(requests.at(-1)?.includes(session.id))
+    assert.equal(ranked[0], 'zz-last')
+    assert.ok(!ranked.includes('zz-first'))
+    assert.equal(catalog.statusSnapshot().searchUnavailable, false)
+    for (const [kind, value] of [['folder', root], ['session', session.id]] as const) {
+      store.setCatalogExcluded(kind, value, true)
+      assert.ok(!(await rank()).includes('zz-last'))
+      assert.ok(!requests.at(-1)?.includes(session.id))
+      store.setCatalogExcluded(kind, value, false)
+    }
+    store.setCatalogConsent('declined')
+    assert.ok(!(await rank()).includes('zz-last'))
+    assert.ok(!requests.at(-1)?.includes(session.id))
+    assert.equal(legacy, 0)
   } finally { await catalog.close(); await app.close(); await rm(root, { recursive: true, force: true }) }
 })

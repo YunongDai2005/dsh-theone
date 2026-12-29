@@ -52,6 +52,9 @@ export declare class HistoryCatalog {
      * topic back, and no topic is removed from the directory behind the reader's back.
      */
     private reconcile;
+    /** DSH 0.4's Web profile leaves the old query index closed. Ask the separate
+     * search service for eligible sessions only, retaining ids rather than excerpts. */
+    private searchTopics;
     /**
      * Up to 16 topics worth showing the classifier. `contexts` may carry learned terms; `prior`
      * favours topics used recently, often, or together with the current one.

@@ -405,7 +405,7 @@ test('unclear correction asks the live gateway during pre-step and uses the ordi
     const first = await ask(app.gateway, oldRequest)
     app.choose(request => {
       assert.equal(request.agent, app.gateway)
-      assert.ok(app.ctx.agents.roots().includes(app.gateway))
+      assert.ok(app.ctx.agents.list().includes(app.gateway))
       const original = app.ctx.theone.store.route(first.input.id)
       assert.equal(original?.status, 'completed')
       assert.equal(request.wait, undefined, 'a routing question has no tool wait to attach to')

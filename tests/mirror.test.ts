@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ToolCallId, createUserMessage, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { harness, ask, textResponse } from './harness.ts'
+import { harness, ask, textResponse, selectableChat } from './harness.ts'
 
 function* call(id: string, name: string, args = '{}'): Generator<StreamChunk> {
   const callId = ToolCallId(id)
@@ -73,6 +73,36 @@ test('main-chat tool cards bypass hooks and policy; only the Worker runs the too
     assert.deepEqual(hooked, ['pre:worker', 'post:worker'])
     const shown = result.events.find(e => e.type === 'tool/result')
     assert.ok(shown?.type === 'tool/result' && JSON.stringify(shown.data).includes('saved hello'), JSON.stringify(shown))
+  } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+test('a topic-only tool runs once and its display contract stays out of the next ordinary chat', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'theone-mirror-scoped-'))
+  const app = await harness(root)
+  try {
+    const chat = await selectableChat(app.ctx)
+    app.model.behavior = async function* () { yield* textResponse('first reply') }
+    assert.equal((await ask(chat.agent, 'Qwen 那个')).output, 'first reply')
+    const worker = app.ctx.agents.get(app.model.requests[0].sessionId!)!
+    let bodies = 0
+    worker.ctx.tools.register(defineTool({ name: 'private_probe', description: 'Only on this Worker', parameters: {},
+      output: { schema: { type: 'string' }, render: (_args, value: string) => [{ type: 'text', text: value }] },
+      execute: async () => { bodies++; return 'worker value' } }))
+    let step = 0
+    app.model.behavior = async function* () {
+      if (!step++) yield* call('probe-call', 'private_probe')
+      else yield* textResponse('done')
+    }
+    const turn = await ask(chat.agent, '继续 Qwen 那个')
+    assert.equal(turn.output, 'done', JSON.stringify(turn.end))
+    assert.equal(bodies, 1)
+    const shown = turn.events.find(e => e.type === 'tool/result')
+    assert.equal(shown?.data.message.isError, false, JSON.stringify(shown))
+    assert.equal(shown?.data.message.toolCallId, 'probe-call')
+    assert.deepEqual(shown?.data.message.content, [{ type: 'text', text: 'worker value' }])
+    chat.select({ provider: 'fixture', model: 'fixture' })
+    assert.equal((await ask(chat.agent, 'Ordinary chat')).output, 'done')
+    assert.ok(!app.model.requests.at(-1)?.tools?.some(t => t.name === 'private_probe' || t.name === 'theone_topic_result'))
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
 })
 

@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-theone"><img alt="npm" src="https://img.shields.io/npm/v/dsh-theone?color=a75b1e&label=npm"></a>
-  <img alt="DSH 0.2.x" src="https://img.shields.io/badge/DSH-0.2.x-a75b1e">
+  <img alt="DSH 0.4.0-rc.1" src="https://img.shields.io/badge/DSH-0.4.0--rc.1-a75b1e">
   <img alt="Free and open source, MIT" src="https://img.shields.io/badge/free%20%26%20open%20source-MIT-3c873a">
   <img alt="English / 中文" src="https://img.shields.io/badge/UI-English%20%2F%20中文-4a7fb5">
 </p>
@@ -69,7 +69,9 @@ If you work on one thing at a time and keep few chats, you don't need it.
 2. Open **Plugins → Add plugin**, enter `dsh-theone`, and install.
 3. Click **TheOne · Main chat** in the sidebar and start talking.
 
-Works with the DSH 0.2 line (from `0.2.0-rc.2`) and Node.js 24; the interface follows DSH's language (English / Simplified Chinese). When a new version is out, a download icon appears beside the TheOne entry; click it to update.
+Supports DSH `0.4.0-rc.1`, `0.3.0-rc.5`, and the 0.2 line starting at `0.2.0-rc.2`. To run the DSH `0.4.0-rc.1` CLI, use Node.js 24.x from 24.22.3 onward, or 26.13.1 or later.
+
+The interface follows DSH's language (English / Simplified Chinese). Click the download icon beside TheOne when an update is available.
 
 <details>
 <summary><b>New to DSH? A step-by-step walkthrough</b></summary>
@@ -128,6 +130,8 @@ DSH installs npm versions only once they are 24 hours old; that is its safety ru
 Use Feedback at the bottom of Topic workspaces: it includes the version and diagnostics (no chat content), and you see everything before it is sent. Or email [theone@yulid.org](mailto:theone@yulid.org).
 
 ## Recent changes
+
+Version 0.5.0 supports DSH 0.4.0-rc.1. Switch models in main chat and continue an existing topic with its progress intact. Main chat shows results from topic-specific tools and recognizes multiple project folders in one workspace. With history indexing enabled, routing can find older topics through DSH's new search service.
 
 Version 0.4.7 restores tool calls on newer DSH hosts, shows the saved progress in main chat, and adds a four-page tour for new and returning users.
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -194,7 +194,7 @@ test('catalog consent and session HTTP routes validate bodies and selections, re
     app.store.rememberGateway('test-gateway', app.gateway.id)
     const own = app.store.contexts()[0].workingSessionId
     await app.ctx.agents.create({ sessionId: SessionId(own), meta: { cwd: project }, agentOptions: { provider: 'fixture', model: 'fixture' } })
-    const connection = new HostConnectionService(app.ctx, [], undefined as never), handler = peered(connection)
+    const connection = new HostConnectionService(app.ctx, []), handler = peered(connection)
     await new Promise<void>(resolve => setImmediate(resolve))
     const call = (path: string, body?: unknown) => handler.fetch(new Request('http://dsh.internal/api/theone/catalog' + path,
       body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }))
@@ -202,8 +202,8 @@ test('catalog consent and session HTTP routes validate bodies and selections, re
     assert.equal((await (await call('')).json()).status.consent, 'ask')
     const choices = await (await call('/sessions')).json()
     assert.deepEqual(choices.sessions.map((s: { id: string }) => s.id), [included.id])
-    assert.equal(choices.sessions[0].folder, project); assert.equal(typeof choices.sessions[0].createdAt, 'number')
-    assert.equal(choices.folders[0].path, project)
+    assert.equal(choices.sessions[0].folder, await realpath(project)); assert.equal(typeof choices.sessions[0].createdAt, 'number')
+    assert.equal(choices.folders[0].path, await realpath(project))
     const readTitle = app.ctx.sessionQuery.readTitle.bind(app.ctx.sessionQuery)
     app.ctx.sessionQuery.readTitle = async () => { throw new Error('title unavailable') }
     assert.equal((await (await call('/sessions')).json()).sessions[0].title, '')
@@ -237,7 +237,7 @@ test('catalog consent and session HTTP routes validate bodies and selections, re
 test('disabled catalog does not offer consent and rejects consent changes with CATALOG_DISABLED', async () => {
   const app = await setup()
   try {
-    const handler = peered(new HostConnectionService(app.ctx, [], undefined as never))
+    const handler = peered(new HostConnectionService(app.ctx, []))
     await new Promise<void>(resolve => setImmediate(resolve))
     const snapshot = await (await handler.fetch(new Request('http://dsh.internal/api/theone/catalog'))).json()
     assert.equal(snapshot.status.consent, undefined)

@@ -6,15 +6,15 @@ import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 
-test('engines.dsh accepts every DSH 0.2 release, so a DSH update does not mark TheOne incompatible', () => {
+test('engines.dsh accepts the 0.2 line and tested 0.3 and 0.4 releases', () => {
   // DSH reads engines.dsh before peerDependencies and compares with prereleases included (dsh-app-boot).
   const boot = import.meta.resolve('@deepseek-ai/dsh-app-boot')
   const semver = createRequire(boot)('semver') as { satisfies(version: string, range: string, options: { includePrerelease: boolean }): boolean }
   const range = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { engines: { dsh: string } }).engines.dsh
   const accepts = (version: string) => semver.satisfies(version, range, { includePrerelease: true })
   const current = (createRequire(boot)('@deepseek-ai/dsh-app-boot/package.json') as { version: string }).version
-  for (const version of [current, '0.2.0-rc.2', '0.2.1-rc.2', '0.2.1-rc.3', '0.2.1', '0.2.4-beta.1']) assert.ok(accepts(version), version)
-  for (const version of ['0.2.0-rc.1', '0.3.0-alpha.1', '0.3.0']) assert.ok(!accepts(version), version)
+  for (const version of [current, '0.2.0-rc.2', '0.2.1-rc.2', '0.2.1-rc.3', '0.2.1', '0.2.4-beta.1', '0.3.0-rc.5', '0.4.0-rc.1']) assert.ok(accepts(version), version)
+  for (const version of ['0.2.0-rc.1', '0.3.0-alpha.1', '0.3.0', '0.4.0-rc.2']) assert.ok(!accepts(version), version)
 })
 
 test('plugin peers accept the packages on both tested DSH runtimes', () => {
@@ -34,7 +34,8 @@ test('the release archive includes ongoing-task documentation and excludes local
     const { packPlugin } = await import('../scripts/' + 'pack-plugin.mjs')
     const result = await packPlugin(target)
     const paths = result.files.map((file: { path: string }) => file.path) as string[]
-    for (const path of ['docs/persistent-work.md', 'dist/persistent-work.js', 'dist/work-store.js', 'dist/client.js']) assert.ok(paths.includes(path), path)
+    for (const path of ['docs/persistent-work.md', 'dist/persistent-work.js', 'dist/work-store.js', 'dist/client.js',
+      'dist/host-compat.js', 'dist/tool-mirror.js', 'dist/workspace-folders.js']) assert.ok(paths.includes(path), path)
     assert.ok(paths.every(path => !/^\.(?:dsh|workbuddy)|^tests\/|Readme\.txt$/i.test(path)))
   } finally { await rm(target, { recursive: true, force: true }) }
 })

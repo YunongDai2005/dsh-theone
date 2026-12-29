@@ -6,7 +6,7 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const target = join(root, '.dsh-test')
 await mkdir(target, { recursive: true })
 const quote = value => JSON.stringify(value)
-const patch = `# Generated local test overlay for DSH 0.2.0-rc.2.
+const patch = `# Generated local test overlay for DSH.
 # Run with an isolated DSH_HOME; real model credentials must be configured separately.
 - id: agent-default-model
   config:

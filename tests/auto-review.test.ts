@@ -14,6 +14,11 @@ test('Auto review carries the topic session identity and does not review mirrore
     assert.equal(app.reviews[0].sessionId, topic.workingSessionId)
     assert.equal(app.bodies(), 1)
     assert.match(result.output, /PROBE_EXECUTED/)
+    const card = result.events.find(e => e.type === 'tool/call')
+    assert.equal(card?.data.name, 'theone_topic_result')
+    assert.equal(JSON.parse(card!.data.arguments).tool, 'worker_probe')
+    assert.ok(result.events.some(e => e.type === 'tool/result' && e.data.message.content.some(block =>
+      block.type === 'text' && block.text === 'PROBE_EXECUTED')))
     assert.equal(result.events.filter(e => e.type === 'tool/result' && e.data.message.isError).length, 0)
     assert.doesNotMatch(JSON.stringify(result.events), /missing or ambiguous|MissingSessionID/)
     app.repeat()
@@ -30,7 +35,7 @@ test('an upstream-supplied review identity is preserved', { timeout: 30000 }, as
   try {
     const supplied = SessionId('upstream-review-session')
     app.ctx.on('llm/stream', (options, next) => {
-      if (typeof options.system === 'string' && options.system.startsWith('REVIEW_POLICY\n') && !options.sessionId)
+      if (typeof options.system === 'string' && options.system.startsWith('REVIEW_POLICY\n') && options.sessionId !== supplied)
         return app.ctx.llm.stream({ ...options, sessionId: supplied })
       return next()
     }, { prepend: true })
@@ -85,10 +90,10 @@ test('concurrent native review does not borrow the topic session identity', { ti
     app.ctx.permissionPresets.set(native.session, 'auto')
     const [mainResult, nativeResult] = await Promise.all([ask(app.gateway, 'Qwen 那个'), ask(native, 'Run the probe')])
     const topic = app.ctx.theone.store.contexts().find(c => c.id === 'ctx_qwen_9070xt')!
-    assert.deepEqual(new Set(app.reviews.map(request => request.sessionId)), new Set([undefined, topic.workingSessionId]))
-    assert.equal(app.bodies(), 1)
+    assert.deepEqual(new Set(app.reviews.map(request => request.sessionId)), new Set([native.id, topic.workingSessionId]))
+    assert.equal(app.bodies(), 2)
     assert.match(mainResult.output, /PROBE_EXECUTED/)
-    assert.match(nativeResult.output, /MissingSessionID/)
+    assert.match(nativeResult.output, /PROBE_EXECUTED/)
   } finally { await app.close() }
 })
 
@@ -103,7 +108,7 @@ test('Auto reviews worker-only tools once even when the provider accepts no sess
   } finally { await app.close() }
 })
 
-test('native DSH Auto review control exposes the upstream missing session identity', { timeout: 30000 }, async () => {
+test('native DSH Auto review supplies its session identity without a TheOne route', { timeout: 30000 }, async () => {
   const app = await setup()
   try {
     const native = (await app.ctx.agents.create({ sessionId: SessionId(randomUUID()),
@@ -111,8 +116,8 @@ test('native DSH Auto review control exposes the upstream missing session identi
     app.ctx.permissionPresets.set(native.session, 'auto')
     const result = await ask(native, 'Run the probe')
     assert.equal(app.reviews.length, 1)
-    assert.equal(app.reviews[0].sessionId, undefined)
-    assert.equal(app.bodies(), 0)
-    assert.match(result.output, /MissingSessionID/)
+    assert.equal(app.reviews[0].sessionId, native.id)
+    assert.equal(app.bodies(), 1)
+    assert.match(result.output, /PROBE_EXECUTED/)
   } finally { await app.close() }
 })

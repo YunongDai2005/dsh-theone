@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer, get, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -15,18 +16,18 @@ class FixtureService extends Service {
 
 test('real HTTP through the installed DSH bridge holds for 25 seconds and releases a disconnected client', { timeout: 40000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'theone-bubble-http-')), app = await harness(root)
-  type Route = { path: string; kind: string; handler(req: IncomingMessage, res: ServerResponse): Promise<void> | void }
+  type Route = { path: string; kind: string; handler(req: IncomingMessage, res: ServerResponse, peer: Connection.PeerScope): Promise<void> | void }
   const routes = new Map<string, Route>()
   let connection: Connection.HostConnectionService
   const server = createServer((req, res) => {
     const path = new URL(req.url!, 'http://localhost').pathname
-    if (path === '/') { connection.authorizeIndex(req, res); return }
     const route = [...routes.values()].find(route => route.kind === 'prefix' ? path.startsWith(route.path) : path === route.path)
     if (!route) { res.writeHead(404); res.end(); return }
-    Promise.resolve(route.handler(req, res)).catch(() => { if (!res.destroyed) { res.writeHead(500); res.end() } })
+    const admission = connection.admit(req)
+    if ('rejection' in admission) { res.writeHead(admission.rejection); res.end(); return }
+    Promise.resolve(route.handler(req, res, admission.peer)).catch(() => { if (!res.destroyed) { res.writeHead(500); res.end() } })
   })
   try {
-    new FixtureService(app.ctx, 'credentials', { modifyRecord: async (_key: unknown, update: (current: undefined) => Promise<unknown>) => update(undefined) })
     new FixtureService(app.ctx, 'webServer', { host: '127.0.0.1', protocol: 'http:', register: (route: Route) => { routes.set(route.path, route); return () => { routes.delete(route.path) } } })
     await app.ctx.plugin(Connection)
     connection = app.ctx.connection as Connection.HostConnectionService
@@ -34,10 +35,14 @@ test('real HTTP through the installed DSH bridge holds for 25 seconds and releas
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
     const address = server.address(); assert.ok(address && typeof address !== 'string')
     const base = 'http://127.0.0.1:' + address.port
-    // Only an isolated fixture's generated launch token is used; no user's profile or credentials.
-    const login = await fetch(connection.authenticatedUrl(base + '/'), { redirect: 'manual' })
-    const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
-    assert.ok(cookie)
+    // DSH delegates browser authentication to a separate provider. Use a
+    // per-test credential for the real HTTP bridge, without a user's profile.
+    const cookie = 'fixture=' + randomUUID()
+    connection.authentication.register({ authenticate({ headers }) {
+      const value = headers instanceof Headers ? headers.get('cookie') : headers.cookie
+      return value === cookie ? connection.browserPeer : undefined
+    } })
+    assert.equal((await fetch(base + '/api/theone/owned')).status, 401)
     app.ctx.theone.store.rememberGateway('test-gateway', app.gateway.id)
     const initial = await (await fetch(base + '/api/theone/bubbles', { headers: { cookie } })).json() as BubbleReadResponse
     assert.equal(initial.kind, 'update'); if (initial.kind !== 'update') return

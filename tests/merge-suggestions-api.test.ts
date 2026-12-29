@@ -21,7 +21,7 @@ async function fixture(root?: string) {
   let questionCount = 0
   await app.ctx.plugin(UserQuestions)
   app.ctx.on('user-questions/request', async () => { questionCount++; return { answers: [] } })
-  const handler = peered(new HostConnectionService(app.ctx, [], undefined as never))
+  const handler = peered(new HostConnectionService(app.ctx, []))
   await new Promise<void>(resolve => setImmediate(resolve))
   const store = app.ctx.theone.store
   const card = { summary: 'Thesis chapter', aliases: ['THESIS-2026', 'ChapterThree'], entities: [], settled: [], open: [] }

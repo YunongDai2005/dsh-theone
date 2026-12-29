@@ -104,7 +104,7 @@ class Probe extends LlmAdapter {
 }
 
 export function apply(ctx) {
-  ctx.effect(() => ctx.llm.registerAdapter(['deepseek'], new Probe()))
+  ctx.effect(() => ctx.llm.registerAdapter([process.env.THEONE_PROBE_PROVIDER || 'deepseek'], new Probe()))
   // Stand-ins for a third-party plugin installed in the profile: one tool, one system prompt addition.
   ctx.effect(() => ctx.tools.register(defineTool({ name: 'third_party_echo', description: 'Echo text (third-party plugin stand-in).',
     parameters: { text: { type: 'string', required: true, description: 'Text.' } },

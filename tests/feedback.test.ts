@@ -74,7 +74,7 @@ test('the feedback endpoint drafts without message text unless asked, compares t
   model.behavior = async function* () { yield* textResponse('显卡驱动装好了，密钥 sk-abcdefghijklmnopqrstu 别外传') }
   const app = await harness(root, model, { theoneConfig: { feedbackUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/reports` } })
   try {
-    const handler = peered(new HostConnectionService(app.ctx, [], undefined as never))
+    const handler = peered(new HostConnectionService(app.ctx, []))
     await new Promise<void>(resolve => setImmediate(resolve))
     const post = async (body: unknown) => {
       const response = await handler.fetch(new Request('http://dsh.internal/api/theone/feedback', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }))

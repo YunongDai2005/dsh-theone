@@ -28,10 +28,13 @@ test('history tool is visible only to owned Workers, clips output and cannot sel
     await ask(app.gateway, '论文那个')
     const a = app.ctx.agents.get(SessionId(app.ctx.theone.store.contexts().find(c => c.id === 'ctx_qwen_9070xt')!.workingSessionId))!
     const b = app.ctx.agents.get(SessionId(app.ctx.theone.store.contexts().find(c => c.id === 'ctx_thesis')!.workingSessionId))!
-    assert.equal(app.ctx.tools.get('theone_search_history', app.gateway), undefined)
+    assert.ok(app.ctx.tools.get('theone_search_history', app.gateway), 'main chat needs the display contract before step capture')
     assert.equal(app.ctx.tools.get('theone_search_history'), undefined)
     assert.ok(app.ctx.tools.get('theone_search_history', a))
-    const execute = (agent: typeof a, args: object) => app.ctx.tools.execute({ agent, name: 'theone_search_history', callId: ToolCallId('search'), arguments: args, signal: new AbortController().signal })
+    const execute = async (agent: typeof a, args: object) => (await app.ctx.tools.execute({
+      agent, calls: [{ type: 'tool-call', name: 'theone_search_history', id: ToolCallId('search'), arguments: JSON.stringify(args) }],
+      signal: new AbortController().signal,
+    })).results[0].result
     const denied = await execute(app.gateway, { query: 'private_marker' })
     assert.equal(denied.isError, true)
     const own = await execute(a, { query: 'private_marker', limit: 10 })

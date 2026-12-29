@@ -21,7 +21,7 @@ const topicOf = (options: Parameters<NonNullable<FixtureModel['behavior']>>[0]) 
   return message && 'source' in message && message.source?.kind === 'theone-context' ? message.source.contextId : undefined
 }
 async function correction(app: Awaited<ReturnType<typeof harness>>, messageId: string, contextId: string) {
-  const handler = peered(new HostConnectionService(app.ctx, [], undefined as never))
+  const handler = peered(new HostConnectionService(app.ctx, []))
   await new Promise<void>(resolve => setImmediate(resolve))
   const result = await handler.fetch(new Request('http://dsh.internal/api/theone/routes', { method: 'POST',
     headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messageId, contextId }) }))

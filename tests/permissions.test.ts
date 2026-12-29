@@ -18,13 +18,7 @@ test('custom permissions reach new and reused topics, including permission reduc
     // No shell process is needed here: use the real permission, sandbox and approval
     // services, with only the executor's default capability and setting getter supplied.
     app.ctx.provide('shell', { sandboxMode: 'workspace-write' } as never)
-    await app.ctx.plugin(Object.assign((ctx: typeof app.ctx) => { new PermissionPresets(ctx, {
-      presets: {
-        'workspace-write': { sandbox: 'workspace-write', approval: 'ask' },
-        'danger-full-access': { sandbox: 'danger-full-access', approval: 'never' },
-      },
-      defaultPreset: { get: () => 'workspace-write' } as never,
-    }) }, { inject: PermissionPresets.inject }))
+    await app.ctx.plugin(PermissionPresets, { defaultPreset: 'workspace-write' })
     app.model.behavior = async function* (options) {
       const worker = app.ctx.agents.get(SessionId(options.sessionId!))!
       const mode = app.ctx.sandboxPolicy.resolve({ session: worker.session }).mode

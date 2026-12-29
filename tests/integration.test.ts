@@ -7,8 +7,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { randomUUID } from 'node:crypto'
-import { installModelSelection, type ModelSelectionRef } from '@deepseek-ai/dsh-agent'
-import { harness, ask, FixtureModel, textResponse } from './harness.ts'
+import { harness, ask, FixtureModel, textResponse, selectableChat } from './harness.ts'
 
 test('plugin installed through the UI starts without a database environment variable', async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-default-home-'))
@@ -40,18 +39,14 @@ test('Gateway is advertised in the DSH model catalog used by Web selection',asyn
 test('Web model selection routes an ordinary session into TheOne and can switch away', async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-web-selection-'))
   const app = await harness(root)
-  const selection: ModelSelectionRef = { current: { provider: 'theone', model: 'gateway' }, assembled: undefined }
   try {
-    const handle = await app.ctx.agents.create({
-      sessionId: SessionId(randomUUID()), agentOptions: { provider: 'fixture', model: 'fixture' },
-      setup: agentCtx => { installModelSelection(agentCtx, selection) },
-    })
+    const handle = await selectableChat(app.ctx)
     // Nothing matches and no topic is open: a new topic starts rather than asking which one.
     const result = await ask(handle.agent, '继续昨天那个')
     assert.equal(result.end?.data.reason.kind, 'completed')
     assert.equal(app.ctx.theone.store.route(result.input.id)?.decision.action, 'CREATE')
     assert.equal(app.ctx.theone.store.route(result.input.id)?.decision.reason, 'unclear-new')
-    selection.current = { provider: 'fixture', model: 'fixture' }
+    handle.select({ provider: 'fixture', model: 'fixture' })
     app.model.behavior = async function* () { yield* textResponse('ordinary model response') }
     const ordinary = await ask(handle.agent, '普通会话')
     assert.equal(ordinary.output, 'ordinary model response')

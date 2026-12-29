@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { zstdCompressSync } from 'node:zlib';
+import { constants, zstdCompressSync } from 'node:zlib';
 import {
   parseClaudeRecords, deriveTurns, simulate, observedTotals, routingAverage,
   assignTopics, decodeZstdFrames, readTopicMap, compactSpec, priceTokens,
@@ -143,6 +143,20 @@ test('Zstandard concatenated frames are all read; a torn final frame is explicit
   const torn = decodeZstdFrames(Buffer.concat([a, b.subarray(0, 8)]));
   assert.equal(torn.frames, 1);
   assert.equal(torn.tornFrames, 1);
+});
+
+test('DSH checksummed multi-block frames preserve the complete prefix at each truncation', () => {
+  const options = { params: { [constants.ZSTD_c_checksumFlag]: 1 } };
+  const a = zstdCompressSync('first', options);
+  const content = 'second'.repeat(60000);
+  const b = zstdCompressSync(content, options);
+  assert.deepEqual(decodeZstdFrames(Buffer.concat([a, b])), { text: 'first' + content, frames: 2, tornFrames: 0 });
+  for (let i = 1; i < b.length; i++) {
+    const partial = Buffer.concat([a, b.subarray(0, i)]);
+    assert.deepEqual(decodeZstdFrames(partial), { text: 'first', frames: 1, tornFrames: 1 });
+  }
+  b[b.length - 1] ^= 1;
+  assert.throws(() => decodeZstdFrames(Buffer.concat([a, b])), /Corrupt Zstandard frame/);
 });
 
 test('DSH usage excludes cache reads from inputTokens and never bills seeded history twice', () => {

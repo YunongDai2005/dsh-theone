@@ -13,7 +13,7 @@ import type { RouteView } from '../src/types.ts'
 import { harness, ask, FixtureModel, textResponse, peered } from './harness.ts'
 
 async function api(app: Awaited<ReturnType<typeof harness>>) {
-  const connection = new HostConnectionService(app.ctx, [], undefined as never)
+  const connection = new HostConnectionService(app.ctx, [])
   const handler = peered(connection)
   await new Promise<void>(resolve => setImmediate(resolve))
   return {

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { createUserMessage, LlmError } from '@deepseek-ai/dsh-llm';
+import { createUserMessage } from '@deepseek-ai/dsh-llm';
+import { workerFailure } from "./host-compat.js";
 import { changesSomething } from "./lifecycle.js";
 import { redactRoutingText } from "./routing-policy.js";
 /** Finish code with which the main chat redoes its attempt after the Worker retried the step being shown. */
@@ -307,7 +308,7 @@ export class WorkerRun {
                         const changed = this.completedChanges ? /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(this.request)
                             ? '\n已有操作执行完成，结果已保留。继续前请检查现状，避免重复执行。'
                             : '\nOperations already executed; their results are retained. Check the current state before continuing to avoid repeating them.' : '';
-                        throw new LlmError(message + changed, error.code, { status: error.status, providerRetryAfterMs: error.providerRetryAfterMs, requestId: error.requestId });
+                        throw workerFailure({ ...error, message: message + changed });
                     }
                     throw new Error(`Worker turn did not complete: ${this.outcome?.kind ?? 'missing turn/end'}`);
                 }

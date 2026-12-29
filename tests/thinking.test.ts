@@ -81,8 +81,8 @@ test('a retried attempt replaces its thinking on screen; only the successful thi
   const first = Promise.withResolvers<void>(), finishFirst = Promise.withResolvers<void>()
   let attempt = 0
   // Exercise DSH's real request recovery extension without a timer/backoff plugin.
-  app.ctx.on('agent/request-error', async (payload,next) => {
-    if (payload.failure.code === 'TEST_RETRY' && attempt === 1) return {kind:'retry' as const}
+  app.ctx.on('agent/request-finish', async (payload,next) => {
+    if (payload.reason.kind === 'error' && payload.reason.failure.code === 'TEST_RETRY' && attempt === 1) return {kind:'retry' as const}
     return next()
   })
   app.model.behavior = async function* () {

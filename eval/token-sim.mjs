@@ -300,17 +300,40 @@ export function routingAverage(rows) {
   for (const t of [router, card]) for (const k of Object.keys(t)) t[k] /= rows.length;
   return { rows: rows.length, router, card, cardCalls, cardMissingUsage, cardImputedTokens, errors };
 }
+// Node 24 can consume several concatenated frames in one zlib call. Locate
+// each DSH JSONL frame first so a torn suffix never hides valid usage records.
+// Header and block lengths follow RFC 8878, sections 3.1.1 and 3.1.1.2.
+function zstdEnd(bytes, start) {
+  const available = bytes.length - start;
+  if (available < 4) return;
+  if (bytes.readUInt32LE(start) !== 0xfd2fb528) throw new SimulationError('Corrupt Zstandard frame');
+  if (available < 5) return;
+  const flags = bytes[start + 4];
+  if (flags & 0x18) throw new SimulationError('Invalid Zstandard session header');
+  const single = Boolean(flags & 0x20);
+  const dictionary = [0, 1, 2, 4][flags & 3];
+  const size = [single ? 1 : 0, 2, 4, 8][flags >>> 6];
+  let cursor = start + 5 + (single ? 0 : 1) + dictionary + size;
+  while (cursor + 3 <= bytes.length) {
+    const block = bytes.readUIntLE(cursor, 3);
+    const kind = (block >>> 1) & 3;
+    if (kind === 3) throw new SimulationError('Invalid Zstandard session block');
+    cursor += 3 + (kind === 1 ? 1 : block >>> 3);
+    if (block & 1) {
+      const end = cursor + (flags & 4 ? 4 : 0);
+      return end <= bytes.length ? end : undefined;
+    }
+  }
+}
 export function decodeZstdFrames(bytes) {
   const pieces = []; let offset = 0, frames = 0, tornFrames = 0;
   while (offset < bytes.length) {
-    try {
-      const r = zstdDecompressSync(bytes.subarray(offset), { info: true });
-      if (!r.engine.bytesWritten) throw new SimulationError('No frame progress');
-      pieces.push(r.buffer); offset += r.engine.bytesWritten; frames++;
-    } catch (error) {
-      if (error.code === 'Z_BUF_ERROR' || /unexpected end|incomplete|premature/i.test(error.message)) { tornFrames++; break; }
-      throw new SimulationError('Corrupt Zstandard frame');
-    }
+    const end = zstdEnd(bytes, offset);
+    if (end === undefined) { tornFrames++; break; }
+    try { pieces.push(zstdDecompressSync(bytes.subarray(offset, end))); }
+    catch { throw new SimulationError('Corrupt Zstandard frame'); }
+    offset = end;
+    frames++;
   }
   return { text: Buffer.concat(pieces).toString('utf8'), frames, tornFrames };
 }

@@ -1,6 +1,7 @@
-// Explicit live integration check. Requires the supplied API key in the environment.
+// Use --probe for deterministic model replies. Live integration requires a DeepSeek key.
 // Installs the packed artifact into a private, disposable DSH profile; existing DSH homes are untouched.
-import { mkdtemp, mkdir, writeFile, chmod } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, readFile, chmod } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { execFile } from 'node:child_process'
@@ -11,9 +12,13 @@ import { verifyWorkerEvidence } from './verify-cli-evidence.mjs'
 import { packPlugin } from './pack-plugin.mjs'
 
 const exec = promisify(execFile)
-const runtime = resolve(process.argv[2] ?? join(homedir(), '.cache/theone/dsh-runtime-0.2.0-rc.2'))
+const probe = process.argv.includes('--probe')
+const target = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).devDependencies['@deepseek-ai/dsh-agent-loop']
+const runtime = resolve(process.argv.slice(2).find(arg => arg !== '--probe') ?? join(homedir(), '.cache/theone/dsh-runtime-' + target))
 const cli = join(runtime, 'node_modules/@deepseek-ai/dsh/lib/bin.js')
-if (!process.env.THEONE_ROUTER_API_KEY) throw new Error('THEONE_ROUTER_API_KEY is required')
+if (!probe && !process.env.THEONE_ROUTER_API_KEY) throw new Error('THEONE_ROUTER_API_KEY is required for the live check. Use --probe to run offline.')
+const runtimeVersion = JSON.parse(await readFile(join(runtime, 'node_modules/@deepseek-ai/dsh/package.json'), 'utf8')).version
+const mode = probe ? 'Probe' : 'Live'
 const cache = join(homedir(), '.cache/theone')
 await mkdir(cache, { recursive: true, mode: 0o700 })
 const root = await mkdtemp(join(cache, 'cli-plugin-'))
@@ -30,7 +35,27 @@ await writeFile(join(profile, 'package.json'), JSON.stringify({ private: true, t
 await exec(process.execPath, [cli, 'plugin', '--profile', 'theone-test', 'add', archive, '--ignore-scripts'], { cwd: workspace, env: { ...npmEnv, DSH_HOME: home }, timeout: 180000, maxBuffer: 4 * 1024 * 1024 })
 await writeFile(join(profile, 'cordis.yml'), '[]\n')
 await writeFile(join(root, 'test-safety.mjs'), `export const inject = ['tools']; export function apply(ctx) { ctx.tools.guard(exec => ['theone_search_history','theone_update_state'].includes(exec.name) ? undefined : 'Only TheOne metadata tools are permitted in this integration check.'); }\n`)
-await writeFile(join(profile, 'cordis.patch.yml'), `- id: agent-default-model\n  config:\n    provider: theone\n    model: gateway\n- id: llm-deepseek\n  config:\n    apiKeyEnv: THEONE_ROUTER_API_KEY\n    thinking: disabled\n    maxTokens: 4096\n    retryPolicy:\n      mode: normal\n      maxRetries: 0\n- insert:\n    - id: cli-test-safety\n      name: ${JSON.stringify(join(root, 'test-safety.mjs'))}\n`)
+const probeModel = fileURLToPath(new URL('../e2e/probe-models.mjs', import.meta.url))
+const liveConfig = `- id: llm-deepseek
+  config:
+    apiKeyEnv: THEONE_ROUTER_API_KEY
+    thinking: disabled
+    maxTokens: 4096
+    retryPolicy:
+      mode: normal
+      maxRetries: 0
+`
+const probePlugin = `    - id: probe-models
+      name: ${JSON.stringify(probeModel)}
+`
+await writeFile(join(profile, 'cordis.patch.yml'), `- id: agent-default-model
+  config:
+    provider: theone
+    model: gateway
+${probe ? '' : liveConfig}- insert:
+    - id: cli-test-safety
+      name: ${JSON.stringify(join(root, 'test-safety.mjs'))}
+${probe ? probePlugin : ''}`)
 const catalog = [
   { id: 'gpu', title: 'Qwen 显卡部署', summary: 'Qwen 模型在显卡上的部署项目。', entities: ['Qwen', 'ROCm'], keywords: ['显卡', '模型部署'], lastState: '测试项目，尚无进展。' },
   { id: 'paper', title: '视频注意力论文', summary: '视频注意力论文写作项目。', entities: ['论文', '注意力'], keywords: ['写作', '视频'], lastState: '测试项目，尚无进展。' },
@@ -39,7 +64,17 @@ const catalogPath = join(root, 'contexts.json'), database = join(root, 'contexts
 await writeFile(catalogPath, JSON.stringify(catalog))
 const env = { ...process.env, DSH_HOME: home, THEONE_DATABASE_PATH: database, THEONE_CONTEXTS_PATH: catalogPath, THEONE_GATEWAY_KEY: 'cli-check', THEONE_ROUTER_MODE: 'llm', THEONE_WORKER_PROVIDER: 'deepseek-official', THEONE_WORKER_MODEL: 'deepseek-flash', DSH_TOOLS_MODE: 'native', NODE_NO_WARNINGS: '1' }
 const results = []
-const checks = [
+if (probe) {
+  delete env.THEONE_ROUTER_API_KEY
+  delete env.DEEPSEEK_API_KEY
+  Object.assign(env, { THEONE_PROBE_PROVIDER: 'theone-probe', THEONE_WORKER_PROVIDER: 'theone-probe',
+    THEONE_WORKER_MODEL: 'deepseek-v3.2', THEONE_HISTORY_CATALOG: 'false', PROBE_LOG: join(root, 'probe.log') })
+}
+const checks = probe ? [
+  { action: 'MOUNT', context: 'gpu', prompt: '[topic:Qwen 显卡部署] [call:theone_update_state] {"state":"GPU_ORANGE_731"}', expected: 'Project progress saved.' },
+  { action: 'SWAP', context: 'paper', resume: true, prompt: '[topic:视频注意力论文] PAPER_BLUE_284', expected: 'PROBE topic' },
+  { action: 'SWAP', context: 'gpu', resume: true, prompt: '[topic:Qwen 显卡部署] [call:theone_search_history] {"query":"GPU_ORANGE_731"}', expected: 'PROBE topic' },
+] : [
   { action: 'MOUNT', context: 'gpu', prompt: '在Qwen显卡部署项目中，记住测试代号 GPU_ORANGE_731。调用 theone_update_state 把这个测试代号记入状态，然后只回复 GPU_ORANGE_731。不要执行其他任务。', expected: 'GPU_ORANGE_731' },
   { action: 'SWAP', context: 'paper', prompt: '切换到视频注意力论文项目，记住本论文的测试代号 PAPER_BLUE_284。只回复 PAPER_BLUE_284。', expected: 'PAPER_BLUE_284' },
   { action: 'SWAP', context: 'gpu', prompt: '回到Qwen显卡部署项目。只回复之前记住的显卡测试代号，不要回复论文代号。', expected: 'GPU_ORANGE_731', absent: 'PAPER_BLUE_284' },
@@ -70,7 +105,9 @@ try {
     const answer = final?.text ?? ''
     assert.ok(answer.includes(check.expected), `Check ${index + 1}: expected test code absent`)
     if (check.absent) assert.ok(!answer.includes(check.absent), 'Another project’s code leaked into the answer')
-    previousId = events.find(event => event.type === 'session').sessionId
+    const sessionId = events.find(event => event.type === 'session').sessionId
+    if (check.resume) assert.equal(sessionId, previousId)
+    previousId = sessionId
     const db = new DatabaseSync(activeDatabase, { readOnly: true })
     try {
       const row = db.prepare('SELECT * FROM routing_events ORDER BY rowid DESC LIMIT 1').get()
@@ -80,7 +117,7 @@ try {
       if (check.context) assert.equal(decision.contextId, check.context)
       results.push({ check: index + 1, action: decision.action, contextId: decision.contextId, gatewayId: previousId, passed: true })
     } finally { db.close() }
-    console.log(`Live CLI check ${index + 1}/${checks.length}: ${check.action} passed`)
+    console.log(`${mode} CLI check ${index + 1}/${checks.length}: ${check.action} passed`)
   }
   const db = new DatabaseSync(database, { readOnly: true })
   try {
@@ -91,8 +128,8 @@ try {
     results.push(await verifyWorkerEvidence(root, runtime))
     results.push({ check: 'state-tool', passed: true, updates: state.length, workerId: gpu })
   } finally { db.close() }
-  await writeFile(join(root, 'result.private.json'), JSON.stringify({ status: 'passed', runtime: '0.2.0-rc.2', archive, results, existingProfilesChanged: false }, null, 2))
-  console.log(`Live integration passed. Private evidence: ${root}`)
+  await writeFile(join(root, 'result.private.json'), JSON.stringify({ status: 'passed', mode, runtime: runtimeVersion, archive, results, existingProfilesChanged: false }, null, 2))
+  console.log(`${mode} integration passed on DSH ${runtimeVersion}. Private evidence: ${root}`)
 } catch (error) {
   await writeFile(join(root, 'result.private.json'), JSON.stringify({ status: 'failed', results, error: error.message }, null, 2))
   throw error

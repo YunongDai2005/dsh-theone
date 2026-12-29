@@ -1,10 +1,12 @@
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import semver from 'semver'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
 import { spawnSync, spawn } from 'node:child_process'
 
 export const root = fileURLToPath(new URL('../',import.meta.url))
+const { engines } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 if (existsSync(join(root,'.env'))) process.loadEnvFile(join(root,'.env'))
 export const localRoot = process.env.THEONE_LOCAL_ROOT || join(homedir(),'.dsh-theone')
 export const home = join(localRoot,'home')
@@ -24,10 +26,11 @@ export function run(args) {
   if (result.status !== 0) throw new Error(`DSH 命令失败（${result.status}）`)
 }
 export function checkRuntime() {
-  if (Number(process.versions.node.split('.')[0]) < 24) throw new Error('TheOne 需要 Node.js 24 或更新版本。')
+  if (!semver.satisfies(process.versions.node, engines.node)) throw new Error('TheOne 需要 Node.js ' + engines.node)
   const version = spawnSync(command,[...prefix,'--version'],{cwd:root,env,encoding:'utf8'})
-  // Any DSH 0.2, as package.json's engines.dsh says.
-  if (version.error || !/^0\.2\.\d/.test(version.stdout.trim())) throw new Error('需要 DSH 0.2；运行 npm install -g @deepseek-ai/dsh。')
+  if (version.error || version.status !== 0) throw new Error('无法启动 DSH，请检查 DSH_BIN 和 DSH 所需的 Node.js 版本。')
+  if (!semver.satisfies(version.stdout.trim(), engines.dsh, { includePrerelease: true }))
+    throw new Error('需要兼容的 DSH 版本 ' + engines.dsh)
 }
 export function start(args) {
   const child = spawn(command,[...prefix,...args],{cwd:root,env,stdio:'inherit'})

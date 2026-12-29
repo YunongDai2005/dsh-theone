@@ -1,14 +1,67 @@
+var __addDisposableResource = (this && this.__addDisposableResource) || function (env, value, async) {
+    if (value !== null && value !== void 0) {
+        if (typeof value !== "object" && typeof value !== "function") throw new TypeError("Object expected.");
+        var dispose, inner;
+        if (async) {
+            if (!Symbol.asyncDispose) throw new TypeError("Symbol.asyncDispose is not defined.");
+            dispose = value[Symbol.asyncDispose];
+        }
+        if (dispose === void 0) {
+            if (!Symbol.dispose) throw new TypeError("Symbol.dispose is not defined.");
+            dispose = value[Symbol.dispose];
+            if (async) inner = dispose;
+        }
+        if (typeof dispose !== "function") throw new TypeError("Object not disposable.");
+        if (inner) dispose = function() { try { inner.call(this); } catch (e) { return Promise.reject(e); } };
+        env.stack.push({ value: value, dispose: dispose, async: async });
+    }
+    else if (async) {
+        env.stack.push({ async: true });
+    }
+    return value;
+};
+var __disposeResources = (this && this.__disposeResources) || (function (SuppressedError) {
+    return function (env) {
+        function fail(e) {
+            env.error = env.hasError ? new SuppressedError(e, env.error, "An error was suppressed during disposal.") : e;
+            env.hasError = true;
+        }
+        var r, s = 0;
+        function next() {
+            while (r = env.stack.pop()) {
+                try {
+                    if (!r.async && s === 1) return s = 0, env.stack.push(r), Promise.resolve().then(next);
+                    if (r.dispose) {
+                        var result = r.dispose.call(r.value);
+                        if (r.async) return s |= 2, Promise.resolve(result).then(next, function(e) { fail(e); return next(); });
+                    }
+                    else s |= 1;
+                }
+                catch (e) {
+                    fail(e);
+                }
+            }
+            if (s === 1) return env.hasError ? Promise.reject(env.error) : Promise.resolve();
+            if (env.hasError) throw env.error;
+        }
+        return next();
+    };
+})(typeof SuppressedError === "function" ? SuppressedError : function (error, suppressed, message) {
+    var e = new Error(message);
+    return e.name = "SuppressedError", e.error = error, e.suppressed = suppressed, e;
+});
 import { Service } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
 import { createHash, randomUUID } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { LlmAdapter, createUserMessage, isAgentLoopRequest, resolveRetryPolicy } from '@deepseek-ai/dsh-llm';
-import { installModelSelection } from '@deepseek-ai/dsh-agent';
+import { hasAgentModel, installWorkerModel, onWorkerRetry, selectWorkerModel } from "./host-compat.js";
 import { defineTool } from '@deepseek-ai/dsh-tools';
+import { displayOnly, mirrorStream, topicResultTool, TOPIC_RESULT } from "./tool-mirror.js";
 import { SessionId, SessionLogOffset, SessionSeq, buildForkSeed } from '@deepseek-ai/dsh-session';
 import { buildSessionEventSearchDocuments, filterSessionEventDocuments } from '@deepseek-ai/dsh-session-query';
 import { HistoryCatalog, catalogSessionExcluded, withinCatalogFolder } from "./history-catalog.js";
@@ -44,6 +97,7 @@ import { BubbleActivity } from "./bubble-activity.js";
 import { doneCapability, projectBubbles, readBubbleProjection } from "./bubble-projection.js";
 import { TopicMaintenance } from "./topic-maintenance.js";
 import { TopicMergeQueue } from "./topic-merge-queue.js";
+import { physicalPath, withinFolder, workspaceFolders } from "./workspace-folders.js";
 import { ProjectQueue, projectKey } from "./project-queue.js";
 function redactDescriptor(text) {
     return text.replace(/\bsk-[a-zA-Z0-9_-]{16,}|\bBearer\s+\S+/gi, '[REDACTED]')
@@ -80,7 +134,7 @@ class GatewayAdapter extends LlmAdapter {
         return this.service.gatewayModelInfo(provider, signal, model);
     }
     providerRetryPolicy() { return resolveRetryPolicy({ mode: 'normal', maxRetries: 0 }, 'theone.retry'); }
-    stream(options) { return this.service.answer(options); }
+    stream(options) { return mirrorStream(this.service.answer(options), options.tools); }
 }
 /** The Worker receives every message admitted in this gateway step, e.g. several steering messages, as one input. */
 /** Main chat's names, as the client sets them per language. */
@@ -304,7 +358,7 @@ export default class TheOne extends Service {
     /** Per live Worker: a restart deliberately sends the full briefing again. */
     workerBriefings = new WeakMap();
     router;
-    workerSelections = new Map();
+    gatewayTools = new Map();
     active = false;
     reservedGateway;
     gatewayDirectory;
@@ -331,7 +385,7 @@ export default class TheOne extends Service {
     syncingMergeSuggestions = false;
     mergeVetter;
     /** A model the user picked in main chat's own model selector; it answers through the Workers. */
-    pickedModel;
+    pickedModels = new WeakMap();
     adapter;
     /** Update checks and one-click install through DSH's plugin manager. */
     updater;
@@ -414,6 +468,8 @@ export default class TheOne extends Service {
         this.noticeBoard = new NoticeBoard(this.updater.current, config.noticeUrl || NOTICE_URL);
         ctx.effect(() => async () => {
             this.stopping = true;
+            for (const agent of this.gatewayTools.keys())
+                this.removeGatewayTools(agent);
             await this.mergeVetter?.close();
             this.bubbles?.close();
             this.bubbleSessionsAbort.abort();
@@ -549,8 +605,11 @@ export default class TheOne extends Service {
         }, 1000);
         suggestionTimer.unref();
         ctx.effect(() => () => clearInterval(suggestionTimer));
-        ctx.on('agent/disposed', ({ agent }) => { if (!this.stopping)
-            this.closeMergeSuggestions(agent.id); });
+        ctx.on('agent/disposed', ({ agent }) => {
+            this.gatewayTools.delete(agent);
+            if (!this.stopping)
+                this.closeMergeSuggestions(agent.id);
+        });
         ctx.on('session/disposed', session => { if (!this.stopping)
             this.closeMergeSuggestions(session.id); });
         this.registerCatalogChannel();
@@ -558,6 +617,17 @@ export default class TheOne extends Service {
         this.work.start();
         this.adapter = ctx.llm.registerAdapter(['theone'], new GatewayAdapter(this));
         ctx.on('session/event', (session, event) => {
+            if (event.type === 'model/selection') {
+                // A tool continuation can start without a new inbox claim. Let DSH finish
+                // applying the selection before preparing the next step, even mid-turn.
+                queueMicrotask(() => {
+                    if (this.stopping)
+                        return;
+                    const agent = ctx.agents.get(session.id);
+                    if (agent?.session === session)
+                        this.prepareGatewayStep(agent);
+                });
+            }
             if (event.type === 'user/message' && event.data.source.kind === 'user')
                 this.mergeVetter.interrupt();
             this.observeShadow(shadow => this.recordShadowEvent(shadow, session, event));
@@ -626,17 +696,17 @@ export default class TheOne extends Service {
                 await this.finishRun(agent.id, false);
         });
         // The Worker retried a step already on screen: redo the main chat's attempt like a native retry.
-        ctx.on('agent/request-error', async (payload, next) => {
-            if (payload.failure.code === RESTART_CODE && this.runs.has(payload.agent.id))
-                return { kind: 'retry' };
-            return next();
-        }, { prepend: true });
+        onWorkerRetry(ctx, (agent, code) => code === RESTART_CODE && this.runs.has(agent.id));
         // A message sent during a reply: about that reply, it reaches the Worker at its next step (an
         // interjection) or waits for it (queued), as in an ordinary session; about another matter, that
         // topic starts on it now, in the background.
-        const bubbleGateway = (agent) => agent.options.provider === 'theone' || this.store.isGateway(agent.id);
-        ctx.on('agent/inbox/claimed', ({ agent, message }) => { if (bubbleGateway(agent))
-            this.bubbleActivity.claim(agent, message); });
+        const bubbleGateway = (agent) => (agent.model?.current()?.provider ?? agent.options.provider) === 'theone' || this.store.isGateway(agent.id);
+        ctx.on('agent/inbox/claimed', ({ agent, message }) => {
+            // DSH captures both the model and the tool declarations immediately after claiming input.
+            this.prepareGatewayStep(agent);
+            if (bubbleGateway(agent))
+                this.bubbleActivity.claim(agent, message);
+        });
         ctx.on('agent/inbox/inserted', ({ agent, message }) => {
             if (bubbleGateway(agent) && !this.moving.has(message.id))
                 this.bubbleActivity.input(agent, message);
@@ -807,8 +877,12 @@ export default class TheOne extends Service {
                 terminals.environment = original; });
         });
         // Main chat's own commands: those about the work act on the topic in use (see gatewayCommands).
-        ctx.on('agent/created', ({ agent }) => { if (this.store.isGateway(agent.id))
-            this.gatewayCommands(agent); return undefined; });
+        ctx.on('agent/created', ({ agent }) => {
+            this.prepareGatewayStep(agent);
+            if (this.store.isGateway(agent.id))
+                this.gatewayCommands(agent);
+            return undefined;
+        });
         // DSH rc.2's Auto reviewer omits sessionId on its auxiliary LLM call. Carry
         // the executing topic's identity through the asynchronous gate, never a global
         // "current topic" (parallel calls can belong to different sessions).
@@ -869,9 +943,8 @@ export default class TheOne extends Service {
         const registry = ctx.tools;
         if (typeof registry.resolve === 'function') {
             const when = ({ agent, modelSelection }) => modelSelection.provider === 'theone' || this.store.isPinnedGateway(agent.id);
-            this.registerWorkerTools(tool => registry.register(tool, { when }), () => {
-                throw new Error('TheOne main chat only displays results from its topic Worker');
-            });
+            this.registerWorkerTools(tool => registry.register(tool, { when }), displayOnly);
+            registry.register(topicResultTool(), { when });
         }
         // Main-chat tool calls mirror calls the Worker already runs: show its actual
         // reviewed result. Reviewing the mirror again sees an unrelated request header.
@@ -910,6 +983,8 @@ export default class TheOne extends Service {
             const owner = left && !run.owns(exec.callId) && left.owns(exec.callId) ? left : run;
             // Context the Worker received with its result is not main-chat input.
             const { additionalContexts: _, ...result } = await owner.toolResult(exec.callId, exec.signal);
+            if (exec.name === TOPIC_RESULT && !result.isError)
+                return { ...result, value: JSON.stringify(result.content) };
             return result;
         }, { prepend: true });
         ctx.on('tools/post-execute', async (exec, _result, next) => this.mirroredRun(exec) instanceof WorkerRun ? { kind: 'accept' } : next(), { prepend: true });
@@ -918,7 +993,7 @@ export default class TheOne extends Service {
         const selectedProviders = new WeakMap();
         ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
             const assembled = await next();
-            if (context.agent && context.signal) {
+            if (context.agent && context.signal && !hasAgentModel(context.agent)) {
                 const { provider, model } = assembled.variables;
                 if (typeof provider === 'string')
                     selectedProviders.set(context.agent, { signal: context.signal, provider, ...(typeof model === 'string' ? { model } : {}) });
@@ -936,13 +1011,16 @@ export default class TheOne extends Service {
             }
             this.throughTheOne.set(payload.agent, true);
             // The resolved selection is authoritative; plain TheOne means "follow DSH's selected model".
-            this.pickedModel = config.provider === 'theone' ? parseVia(config.model) : { provider: config.provider, model: config.model };
+            if (config.provider !== 'theone' && hasAgentModel(payload.agent))
+                throw new Error('TheOne main chat model changed during step preparation. Please retry the message.');
+            this.pickedModels.set(payload.agent, config.provider === 'theone' ? parseVia(config.model) : { provider: config.provider, model: config.model });
+            // Only legacy loops allow replacing a provider after request preparation.
             return config.provider === 'theone' ? config : { ...config, provider: 'theone', model: 'gateway' };
         }, { prepend: true });
-        ctx.on('agent/pre-step', async ({ agent, signal }, next) => {
+        ctx.on('agent/pre-step', async ({ agent, signal, modelSelection }, next) => {
             let decision = await next();
             const selected = selectedProviders.get(agent);
-            const provider = selected?.signal === signal ? selected.provider : agent.options.provider;
+            const provider = modelSelection?.provider ?? (selected?.signal === signal ? selected.provider : agent.options.provider);
             if (decision.kind === 'reject' || (provider !== 'theone' && !this.store.isPinnedGateway(agent.id)))
                 return decision;
             signal.throwIfAborted();
@@ -950,11 +1028,11 @@ export default class TheOne extends Service {
             if (!decision.messages.some(message => message.source.kind === 'user') && decision.messages.some(message => message.source.kind === 'theone-welcome' || message.source.kind === 'theone-note'))
                 return decision;
             // Know main chat's model choice before routing, so this very message is classified with it.
-            const pickedNow = selected?.signal === signal ? selected.model : undefined;
+            const pickedNow = modelSelection?.model ?? (selected?.signal === signal ? selected.model : undefined);
             if (provider === 'theone')
-                this.pickedModel = parseVia(pickedNow ?? agent.options.model);
+                this.pickedModels.set(agent, parseVia(pickedNow ?? agent.options.model));
             else if (provider && pickedNow)
-                this.pickedModel = { provider, model: pickedNow };
+                this.pickedModels.set(agent, { provider, model: pickedNow });
             let users = decision.messages.filter(message => message.source.kind === 'user');
             this.bubbleActivity.batch(agent, users.length ? users : decision.messages.filter(message => goalRoundOf(message) !== undefined || this.isRelay(message)));
             // A goal set in main chat advances by rounds DSH queues here; each round goes to the goal's topic.
@@ -1217,7 +1295,7 @@ export default class TheOne extends Service {
         else if (run) {
             run.cancel();
             if (this.runs.get(gateway.id) === run) {
-                await this.stopGatewayTurn(gateway);
+                await this.stopGatewayTurn(gateway, item.messageIds);
             }
             else {
                 // Stop delivering this input without dropBackground's route/history deletion.
@@ -1242,18 +1320,30 @@ export default class TheOne extends Service {
             }
         }
         else {
-            await this.stopGatewayTurn(gateway);
+            await this.stopGatewayTurn(gateway, item.messageIds);
             this.bubbleActivity.stopped(workItemId);
         }
         return { workItemId, executionId: item.executionId, effect: target.effect };
     }
     /** Stop this turn, retaining other inputs and waking their normal DSH routing/delivery. */
-    async stopGatewayTurn(gateway) {
+    async stopGatewayTurn(gateway, stoppedIds) {
         const stopped = Promise.withResolvers();
         // whenIdle() follows replacement turns too: a new input must not make stop wait for its reply.
         const off = this.ctx.on('agent/status', ({ agent, status }) => {
-            if (agent === gateway && status === 'idle')
-                stopped.resolve(this.closing.get(gateway.id));
+            if (agent !== gateway || status !== 'idle')
+                return;
+            // Newer loops return a claimed batch to the head if cancellation preceded
+            // step/start. Remove just the stopped inputs before the driver can wake.
+            for (const id of stoppedIds) {
+                this.moving.add(id);
+                try {
+                    gateway.inbox.remove(id);
+                }
+                finally {
+                    this.moving.delete(id);
+                }
+            }
+            stopped.resolve(this.closing.get(gateway.id));
         });
         try {
             gateway.cancel({ kind: 'parent' }, { keepInbox: true });
@@ -1268,6 +1358,10 @@ export default class TheOne extends Service {
         // A waking input sent during cancellation already restarts DSH's driver.
         if (gateway.status !== 'idle')
             return;
+        if (typeof gateway.wake === 'function') {
+            gateway.wake();
+            return;
+        }
         const target = gateway.inbox.nextTurn.length ? 'next-turn' : 'next-step';
         const message = (target === 'next-turn' ? gateway.inbox.nextTurn : gateway.inbox.nextStep).at(-1);
         if (!message)
@@ -1829,7 +1923,6 @@ export default class TheOne extends Service {
                 // The removed topic's Worker stops; DSH keeps its conversation.
                 const handle = this.workers.get(id);
                 this.workers.delete(id);
-                this.workerSelections.delete(id);
                 await handle?.dispose();
                 this.store.deleteTopic(id);
                 return {};
@@ -1883,7 +1976,6 @@ export default class TheOne extends Service {
             const handle = this.workers.get(sourceId);
             await handle?.dispose();
             this.workers.delete(sourceId);
-            this.workerSelections.delete(sourceId);
             validate();
             this.store.mergeTopics(sourceId, targetId);
         }
@@ -1901,7 +1993,7 @@ export default class TheOne extends Service {
         const folders = projects.map(({ path, name }) => ({ path, name, excluded: exclusions.folders.some(folder => withinCatalogFolder(path, folder)) }));
         const sessions = await Promise.all(records.map(async ({ header }) => ({ id: header.id,
             title: (await this.ctx.sessionQuery.readTitle(header.id).catch(() => undefined))?.title ?? '',
-            folder: projects.filter(project => withinCatalogFolder(header.cwd, project.path)).sort((a, b) => b.path.length - a.path.length)[0]?.path ?? null,
+            folder: this.projectOf(header.cwd, projects)?.path ?? null,
             createdAt: header.createdAt, excluded: catalogSessionExcluded(header.id, header.cwd, exclusions) })));
         return { folders, sessions };
     }
@@ -2005,7 +2097,7 @@ export default class TheOne extends Service {
             restartRequired: RESTART_SETTINGS_KEYS.some(key => savedValues[key] !== activeEditable[key]) };
     }
     routerFor(mode) {
-        return (mode ?? 'llm') === 'llm' ? new DshRouter(this.ctx.llm, () => this.backingModel(), 30000, Date.now, this.config.routingVariant) : undefined;
+        return (mode ?? 'llm') === 'llm' ? new DshRouter(this.ctx.llm, id => this.backingModel(id), 30000, Date.now, this.config.routingVariant) : undefined;
     }
     /** Saved settings take effect for the next message; only the background catalog waits for a restart. */
     async applySettings(values, descriptors) {
@@ -2193,11 +2285,13 @@ export default class TheOne extends Service {
         if (selection?.provider && selection.model)
             this.store.rememberModel(this.config.gatewayKey, selection);
     }
-    backingModel() {
+    backingModel(gatewayId) {
         if (this.config.workerProvider && this.config.workerModel)
             return { provider: this.config.workerProvider, model: this.config.workerModel };
-        if (this.pickedModel)
-            return this.pickedModel;
+        const gateway = gatewayId ? this.ctx.agents.get(SessionId(gatewayId)) : undefined;
+        const picked = gateway && this.pickedModels.get(gateway);
+        if (picked)
+            return picked;
         this.captureDefaultModel();
         const selection = this.store.rememberedModel(this.config.gatewayKey);
         if (!selection)
@@ -2501,17 +2595,20 @@ export default class TheOne extends Service {
     }
     async worker(context, gatewayId, signal, reasoningEffort) {
         const existing = this.workers.get(context.id);
-        const agentOptions = await this.workerModel(reasoningEffort, signal);
+        const agentOptions = await this.workerModel(gatewayId, reasoningEffort, signal);
         if (existing) {
-            this.workerSelections.get(context.id).current = agentOptions;
+            if (existing.agent.status === 'idle' && !existing.agent.inbox.nextStep.length && !existing.agent.inbox.nextTurn.length)
+                selectWorkerModel(existing.agent, agentOptions);
             this.refreshCompactionSummary(existing.agent, context.id);
             return existing.agent;
         }
         const sessionId = SessionId(context.workingSessionId);
-        // A topic from an existing session works in that session's folder. A new one works where DSH puts
-        // chats that belong to no project, never in a project the user happened to use last.
+        // The headless runner has a deliberate process cwd. Web chats outside
+        // projects use DSH's default workspace, never the last project visited.
+        const gateway = this.ctx.agents.get(SessionId(gatewayId));
+        const headless = !!this.ctx.get('headlessStartup');
         const originCwd = this.store.origin(context.id)?.cwd;
-        const cwd = originCwd ?? this.defaultWorkspaceDirectory() ?? this.gatewayDirectory;
+        const cwd = originCwd ?? (headless ? gateway?.session.header.cwd : this.defaultWorkspaceDirectory()) ?? this.gatewayDirectory;
         if (cwd === this.gatewayDirectory)
             await mkdir(cwd, { recursive: true });
         const sessions = await this.ctx.sessionQuery.listSessions(signal);
@@ -2520,15 +2617,15 @@ export default class TheOne extends Service {
         // DSH's file, shell and other tools come with an agent preset, mounted for every session it opens.
         // A new topic session takes main chat's preset; an existing one keeps the preset it was created with.
         const presets = this.ctx.get('agentPresets');
-        const gateway = this.ctx.agents.get(SessionId(gatewayId));
         const wanted = stored ? stored.header.agentPreset : gateway && presets?.composedPreset(gateway.ctx);
-        const agentPreset = presets && (await presets.resolve(wanted).catch(() => presets.resolve())).id;
+        // DSH headless installs the registry for session adoption, with no
+        // default preset. Its tools already live on the runner's root scope.
+        const bare = headless && !wanted && !presets?.defaultId;
+        const agentPreset = presets && !bare ? (await presets.resolve(wanted).catch(() => presets.resolve())).id : undefined;
         signal?.throwIfAborted();
         const setup = async (agentCtx, agent) => {
-            const selection = { current: agentOptions, assembled: undefined };
-            this.workerSelections.set(context.id, selection);
-            installModelSelection(agentCtx, selection);
-            if (presets)
+            installWorkerModel(agentCtx, agent, agentOptions);
+            if (presets && agentPreset)
                 await presets.mount(agentCtx, agentPreset);
             this.registerWorkerTools(tool => agentCtx.tools.register(tool), (caller, error) => {
                 if (caller !== agent)
@@ -2552,18 +2649,11 @@ export default class TheOne extends Service {
      * when the user has it. TheOne only works in it; it never creates the folder or the workspace.
      */
     defaultWorkspaceDirectory() {
-        const registry = this.ctx.get('workspaceRegistry');
-        try {
-            const path = registry?.list().find(workspace => basename(workspace.path) === 'default-workspace' && basename(dirname(workspace.path)) === 'deepseek-harness')?.path;
-            return path && existsSync(path) ? path : undefined;
-        }
-        catch {
-            return undefined;
-        }
+        return workspaceFolders(this.ctx).fallback;
     }
     /** The backing model, with the thinking effort chosen in main chat when that model offers it. */
-    async workerModel(reasoningEffort, signal) {
-        const backing = this.backingModel();
+    async workerModel(gatewayId, reasoningEffort, signal) {
+        const backing = this.backingModel(gatewayId);
         if (!reasoningEffort)
             return backing;
         try {
@@ -3565,16 +3655,12 @@ export default class TheOne extends Service {
     }
     /** The user's project folders: DSH workspaces that exist, other than DSH's default one and TheOne's own. */
     projectFolders() {
-        const registry = this.ctx.get('workspaceRegistry');
-        const fallback = this.defaultWorkspaceDirectory();
-        try {
-            return (registry?.list() ?? []).map(workspace => workspace.path)
-                .filter(path => path !== fallback && path !== this.gatewayDirectory && existsSync(path))
-                .map((path, index) => ({ id: `p${index + 1}`, name: basename(path), path }));
-        }
-        catch {
+        const { folders } = workspaceFolders(this.ctx);
+        if (!folders.length)
             return [];
-        }
+        const gateway = physicalPath(this.gatewayDirectory);
+        return folders.filter(path => path !== gateway)
+            .map((path, index) => ({ id: `p${index + 1}`, name: basename(path), path }));
     }
     /**
      * Classify a message sent while `run` is replying. About that reply (or undecidable): an interjection
@@ -4588,7 +4674,8 @@ export default class TheOne extends Service {
     projectOf(cwd, folders = this.projectFolders()) {
         if (!cwd)
             return undefined;
-        const inside = folders.filter(folder => cwd === folder.path || cwd.startsWith(folder.path.endsWith(sep) ? folder.path : folder.path + sep));
+        const path = physicalPath(cwd);
+        const inside = folders.filter(folder => withinFolder(path, folder.path));
         const project = inside.sort((a, b) => b.path.length - a.path.length)[0];
         return project && { name: project.name, path: project.path };
     }
@@ -4744,10 +4831,33 @@ export default class TheOne extends Service {
         for (let n = 2; taken.has(title.toLowerCase()); n++)
             title = `${base} ${n}`;
         const sessionId = SessionId(randomUUID());
-        const handle = await this.ctx.agents.create({ sessionId, agentOptions: this.backingModel(),
-            seed: buildForkSeed(events, SessionSeq(end.seq)), inheritedEventCount: SessionLogOffset(end.seq + 1),
-            meta: { ...(header.cwd ? { cwd: header.cwd } : {}), parentSession: SessionId(header.id), isSeeded: true,
-                ...(header.agentPreset ? { agentPreset: header.agentPreset } : {}) } });
+        const agentOptions = this.backingModel(gatewayId);
+        const at = SessionSeq(end.seq);
+        const preset = header.agentPreset;
+        const meta = { ...(header.cwd ? { cwd: header.cwd } : {}), parentSession: SessionId(header.id), ...(preset ? { agentPreset: preset } : {}) };
+        let handle;
+        if (typeof this.ctx.agents.createFromData === 'function') {
+            const env_1 = { stack: [], error: void 0, hasError: false };
+            try {
+                const source = __addDisposableResource(env_1, await this.ctx.sessionQuery.observeSession(meta.parentSession), false);
+                const child = await source.data.fork(sessionId, { at, meta });
+                // DSH 0.3 requires mode; 0.4 infers creation from the new data handle.
+                const options = { agentOptions, mode: 'create' };
+                handle = await this.ctx.agents.createFromData(child, options);
+            }
+            catch (e_1) {
+                env_1.error = e_1;
+                env_1.hasError = true;
+            }
+            finally {
+                __disposeResources(env_1);
+            }
+        }
+        else {
+            const options = { sessionId, agentOptions, seed: buildForkSeed(events, at),
+                inheritedEventCount: SessionLogOffset(end.seq + 1), meta: { ...meta, isSeeded: true } };
+            handle = await this.ctx.agents.create(options);
+        }
         await handle.dispose();
         const id = this.store.branchTopic(context.id, title, sessionId, header.cwd);
         this.store.addSource(id, sessionId);
@@ -4898,6 +5008,8 @@ export default class TheOne extends Service {
         if (!run)
             return this.closing.get(gatewayId) ?? Promise.resolve();
         this.runs.delete(gatewayId);
+        if (!hasAgentModel(run.gateway))
+            this.removeGatewayTools(run.gateway);
         this.handedFrom.delete(gatewayId);
         if (abandon) {
             run.cancel();
@@ -4940,14 +5052,53 @@ export default class TheOne extends Service {
         this.closing.set(gatewayId, closing);
         return closing;
     }
-    /** Worker-only tools (e.g. TheOne's own) become visible to the main chat so their calls render as cards. */
+    /** Prepare the next immutable DSH step without changing any ordinary session's model. */
+    prepareGatewayStep(agent) {
+        if (!hasAgentModel(agent))
+            return;
+        const selection = agent.model.current();
+        const pinned = this.store.isPinnedGateway(agent.id);
+        if (pinned && selection && selection.provider !== 'theone') {
+            agent.model.select({ ...selection, provider: 'theone', model: viaModel(selection) });
+        }
+        // 0.2.2 filters declarations with register({ when }); 0.3+ snapshots the scoped registry.
+        if (!('setRoot' in this.ctx.tools))
+            return;
+        if (!pinned && selection?.provider !== 'theone') {
+            this.removeGatewayTools(agent);
+            this.pickedModels.delete(agent);
+            if (agent.status === 'idle')
+                this.throughTheOne.delete(agent);
+            return;
+        }
+        if (this.gatewayTools.has(agent))
+            return;
+        const remove = [];
+        this.gatewayTools.set(agent, remove);
+        remove.push(agent.ctx.tools.register(topicResultTool()));
+        this.registerWorkerTools(tool => {
+            remove.push(agent.ctx.tools.register({ ...tool, execute: async () => displayOnly() }));
+        }, displayOnly);
+    }
+    removeGatewayTools(agent) {
+        const remove = this.gatewayTools.get(agent);
+        this.gatewayTools.delete(agent);
+        for (const dispose of remove ?? [])
+            dispose();
+    }
+    /** Legacy registries look up output contracts at execution time. Never copy a Worker's executable body. */
     showWorkerTools(gateway, worker, names) {
+        if (hasAgentModel(gateway))
+            return;
         for (const name of names) {
             if (this.ctx.tools.get(name, gateway))
                 continue;
             const definition = this.ctx.tools.get(name, worker);
-            if (definition)
-                gateway.ctx.tools.register({ ...definition });
+            if (!definition)
+                continue;
+            const remove = this.gatewayTools.get(gateway) ?? [];
+            remove.push(gateway.ctx.tools.register({ ...definition, execute: async () => displayOnly() }));
+            this.gatewayTools.set(gateway, remove);
         }
     }
     /**
@@ -4992,12 +5143,7 @@ export default class TheOne extends Service {
     isGatewayFolder(path) {
         if (!path)
             return true;
-        try {
-            return realpathSync(path) === realpathSync(this.gatewayDirectory);
-        }
-        catch {
-            return resolve(path) === resolve(this.gatewayDirectory);
-        }
+        return physicalPath(path) === physicalPath(this.gatewayDirectory);
     }
     /** The topic of a run main chat is not showing yet (work started on a message sent during another reply). */
     backgroundTopic(run) {

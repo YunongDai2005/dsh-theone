@@ -24,7 +24,7 @@ async function fixture(mode: 'rules' | 'llm' = 'llm', root?: string) {
       pairId: p.pairId, sameMatter, confidence, keepId: p.topics[reverse ? 0 : 1].id, reason: '内部判定：同一次旅行',
     })) }))
   }
-  const handler = peered(new HostConnectionService(app.ctx, [], undefined as never))
+  const handler = peered(new HostConnectionService(app.ctx, []))
   await new Promise<void>(resolve => setImmediate(resolve))
   const tick = async () => { await service.mergeVetter?.tick() }
   const pair = (title = '京都住哪', otherTitle = '日本旅游') => {

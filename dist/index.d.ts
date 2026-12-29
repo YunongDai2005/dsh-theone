@@ -126,7 +126,7 @@ export default class TheOne extends Service {
     /** Per live Worker: a restart deliberately sends the full briefing again. */
     private readonly workerBriefings;
     private router?;
-    private readonly workerSelections;
+    private readonly gatewayTools;
     private active;
     private reservedGateway;
     private readonly gatewayDirectory;
@@ -153,7 +153,7 @@ export default class TheOne extends Service {
     private syncingMergeSuggestions;
     private readonly mergeVetter;
     /** A model the user picked in main chat's own model selector; it answers through the Workers. */
-    private pickedModel?;
+    private readonly pickedModels;
     private adapter?;
     /** Update checks and one-click install through DSH's plugin manager. */
     readonly updater: Updater;
@@ -545,7 +545,10 @@ export default class TheOne extends Service {
      * Worker is idle. An abandoned (cancelled or failed) turn is recorded as failed immediately.
      */
     private finishRun;
-    /** Worker-only tools (e.g. TheOne's own) become visible to the main chat so their calls render as cards. */
+    /** Prepare the next immutable DSH step without changing any ordinary session's model. */
+    private prepareGatewayStep;
+    private removeGatewayTools;
+    /** Legacy registries look up output contracts at execution time. Never copy a Worker's executable body. */
     private showWorkerTools;
     /**
      * Main-chat tool calls only mirror Worker calls. The main chat never runs a tool itself: outside a

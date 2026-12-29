@@ -26,7 +26,7 @@ test('settings expose all public runtime options without credentials, writes or 
     // Retired settings of the removed direct router still load and are never shown.
     routerTransport: 'legacy', routerBaseUrl: `https://username:${secret}@example.com/v1`, routerApiKeyEnv: 'THEONE_SETTINGS_SECRET_TEST' } })
   try {
-    const connection = new HostConnectionService(app.ctx, [], undefined as never)
+    const connection = new HostConnectionService(app.ctx, [])
     const handler = peered(connection)
     await new Promise<void>(resolve => setImmediate(resolve))
     const before = app.gateway.session.snapshotEvents()
@@ -62,7 +62,7 @@ test('session visibility defaults to visible, saves live, and survives reload', 
   const root = await mkdtemp(join(tmpdir(), 'theone-visibility-'))
   let app = await harness(root)
   try {
-    const connection = new HostConnectionService(app.ctx, [], undefined as never)
+    const connection = new HostConnectionService(app.ctx, [])
     const handler = peered(connection)
     await new Promise<void>(resolve => setImmediate(resolve))
     const initial = await app.ctx.theone.settingsSnapshot()
@@ -111,7 +111,7 @@ test('settings save atomically, reject stale or invalid forms, and apply when sa
   const model = new CapacityModel()
   let app = await harness(root, model)
   const connect = async () => {
-    const connection = new HostConnectionService(app.ctx, [], undefined as never)
+    const connection = new HostConnectionService(app.ctx, [])
     const handler = peered(connection)
     await new Promise<void>(resolve => setImmediate(resolve))
     return (values: unknown, revision: number) => handler.fetch(new Request('http://dsh.internal/api/theone/settings', {
@@ -200,7 +200,7 @@ test('pinning the background model tells DSH to re-read main chat\'s model detai
     let updates = 0
     const on = app.ctx.on.bind(app.ctx) as unknown as (name: string, listener: () => void) => void
     on('llm/adapters-updated', () => { updates++ })
-    const connection = new HostConnectionService(app.ctx, [], undefined as never)
+    const connection = new HostConnectionService(app.ctx, [])
     const handler = peered(connection)
     await new Promise<void>(resolve => setImmediate(resolve))
     const put = async (values: unknown, revision: number) => handler.fetch(new Request('http://dsh.internal/api/theone/settings', {

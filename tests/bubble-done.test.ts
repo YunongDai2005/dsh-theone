@@ -29,7 +29,7 @@ test('done rejects running work and ready-but-undelivered results, then succeeds
   }
   const app = await harness(root, model, { routerMode: 'llm' })
   try {
-    const connection = new HostConnectionService(app.ctx, [], undefined as never), handler = peered(connection)
+    const connection = new HostConnectionService(app.ctx, []), handler = peered(connection)
     await new Promise<void>(resolve => setImmediate(resolve))
     const done = (id: string, value = true) => handler.fetch(new Request('http://dsh.internal/api/theone/topics', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'status', id, done: value }) }))
     app.gateway.followup(say('Qwen hardware')); await entered.promise
@@ -54,7 +54,7 @@ test('done rejects running work and ready-but-undelivered results, then succeeds
 test('done is rechecked after reading the HTTP body, including a topic still starting', { timeout: 15000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-bubble-done-race-')), app = await harness(root)
   try {
-    const connection = new HostConnectionService(app.ctx, [], undefined as never), handler = peered(connection)
+    const connection = new HostConnectionService(app.ctx, []), handler = peered(connection)
     await new Promise<void>(resolve => setImmediate(resolve))
     const body = Promise.withResolvers<unknown>(), requested = Promise.withResolvers<void>()
     const request = new Request('http://dsh.internal/api/theone/topics', { method: 'POST' })
@@ -73,7 +73,7 @@ test('done is rechecked after reading the HTTP body, including a topic still sta
 test('done keeps unobserved recovery and pending persisted delivery guarded without starting a Worker', { timeout: 15000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-bubble-done-recovery-')), app = await harness(root)
   try {
-    const handler = peered(new HostConnectionService(app.ctx, [], undefined as never))
+    const handler = peered(new HostConnectionService(app.ctx, []))
     await new Promise<void>(resolve => setImmediate(resolve))
     const store = app.ctx.theone.store, message = say('pending before recovery')
     store.rememberGateway('test-gateway', app.gateway.id)

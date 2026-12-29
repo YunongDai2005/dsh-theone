@@ -1,14 +1,15 @@
-import { posix, win32 } from 'node:path'
+import { physicalPath, withinFolder } from './workspace-folders.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ModelSelection } from '@deepseek-ai/dsh-agent'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-session-search'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { createHash } from 'node:crypto'
 import type {} from '@deepseek-ai/dsh-compaction/types'
 import { redactRoutingText, RouterFailure } from './llm-router.ts'
 import { modelJson } from './model-json.ts'
 import { SEARCH_TERM, textFeatures } from './routing-policy.ts'
-import type { StoredContext } from './types.ts'
+import type { SourceRange, StoredContext } from './types.ts'
 import { ContextStore } from './store.ts'
 import type { CatalogSnapshot, CatalogStatus, ExtractedTopic, HiddenReason, HistoryPart } from './catalog-types.ts'
 
@@ -83,11 +84,7 @@ export function validateCatalog(value: unknown, parts: HistoryPart[], contextIds
 /** Compare directory boundaries, including Windows paths on non-Windows hosts. */
 export function withinCatalogFolder(cwd: string | undefined, folder: string): boolean {
   if (!cwd) return false
-  const windows = /^[a-z]:[\\/]|^\\\\/i.test(folder) || /^[a-z]:[\\/]|^\\\\/i.test(cwd)
-  const normalize = (value: string) => windows ? win32.normalize(value).replace(/\\/g, '/').toLowerCase() : posix.normalize(value)
-  const root = normalize(folder).replace(/\/+$/, '')
-  const path = normalize(cwd).replace(/\/+$/, '')
-  return path === root || path.startsWith(root + '/')
+  return withinFolder(cwd, folder) || withinFolder(physicalPath(cwd), physicalPath(folder))
 }
 
 export function catalogSessionExcluded(id: string, cwd: string | undefined, exclusions: ReturnType<ContextStore['catalogExclusions']>): boolean {
@@ -312,6 +309,52 @@ export class HistoryCatalog {
     this.status.hidden = hidden.length
   }
 
+  /** DSH 0.4's Web profile leaves the old query index closed. Ask the separate
+   * search service for eligible sessions only, retaining ids rather than excerpts. */
+  private async searchTopics(all: StoredContext[], signal?: AbortSignal) {
+    const search = this.ctx.get?.('sessionSearch')
+    if (!search) return async (query: string) => {
+      const page = await this.ctx.sessionQuery.searchSessions({ query, limit: 12 }, { signal })
+      return this.store.contextsForSessions(page.items.map(hit => hit.header.id))
+    }
+    const capabilities = search.capabilities()
+    if (!capabilities.enabled) throw new Error('Session search unavailable')
+    const sources = new Map<string, { id: string; range?: SourceRange }[]>()
+    const archive = this.archivedSessionIds(), exclusions = this.store.catalogExclusions()
+    const add = (sessionId: string, id: string, range?: SourceRange) => {
+      const list = sources.get(sessionId) ?? []
+      list.push({ id, range })
+      sources.set(sessionId, list)
+    }
+    for (const topic of all) {
+      add(topic.workingSessionId, topic.id)
+      if (this.allowed) for (const range of this.store.sourceRanges(topic.id)) {
+        if (range.kind !== 'bounded' || archive.has(range.sessionId) || exclusions.sessions.has(range.sessionId)) continue
+        add(range.sessionId, topic.id, range)
+      }
+    }
+    if (this.allowed && exclusions.folders.length) {
+      for (const { header } of await this.ctx.sessionQuery.listSessions(signal)) {
+        if (sources.get(header.id)?.every(entry => entry.range) && catalogSessionExcluded(header.id, header.cwd, exclusions))
+          sources.delete(header.id)
+      }
+    }
+    const includeSessionIds = [...sources.keys()].map(id => SessionId(id))
+    return async (query: string) => {
+      const page = await search.search({ query, includeSessionIds, fields: ['title', 'prompt', 'response'],
+        limit: Math.min(12, capabilities.maxLimit) }, { signal })
+      const hits = new Set<string>()
+      for (const { sessionId, match } of page.items) {
+        const seq = match.seq
+        if (seq !== null && this.store.excludedRanges(sessionId).some(range => seq >= range.startSeq && seq <= range.endSeq)) continue
+        for (const { id, range } of sources.get(sessionId) ?? []) {
+          if (!range || (range.kind === 'bounded' && seq !== null && seq >= range.startSeq && seq <= range.endSeq)) hits.add(id)
+        }
+      }
+      return hits
+    }
+  }
+
   /**
    * Up to 16 topics worth showing the classifier. `contexts` may carry learned terms; `prior`
    * favours topics used recently, often, or together with the current one.
@@ -327,7 +370,7 @@ export class HistoryCatalog {
       [...c.entities, ...c.keywords, c.title].filter(t => t.length >= 2 && normalized.includes(t.toLowerCase())).length * 10]))
     // Words and two-character pieces the message shares with each topic's description, weighted by
     // how few topics have them. Chinese has no spaces: "京都" is not a whole term of "京都旅馆", and
-    // DSH's full-text search (off by default) does not split Chinese either.
+    // local ranking also works on hosts without a full-text search service.
     const query = textFeatures(text)
     if (query.size) {
       const bags = new Map(all.map(c => [c.id, textFeatures([c.title, c.summary, c.lastState, ...c.entities, ...c.keywords].join(' '))]))
@@ -340,16 +383,16 @@ export class HistoryCatalog {
       }
     }
     const terms = [...new Set(text.match(SEARCH_TERM) ?? [])].slice(0, 4)
-    for (const term of terms) {
+    if (terms.length) try {
       signal?.throwIfAborted()
-      let page
-      try { page = await this.ctx.sessionQuery.searchSessions({ query: term, limit: 12 }, { signal }) }
-      catch {
+      const search = await this.searchTopics(all, signal)
+      for (const term of terms) {
         signal?.throwIfAborted()
-        this.status.searchUnavailable = true
-        break
+        for (const id of await search(term)) scores.set(id, (scores.get(id) ?? 0) + 20)
       }
-      for (const id of this.store.contextsForSessions(page.items.map(hit => hit.header.id))) scores.set(id, (scores.get(id) ?? 0) + 20)
+    } catch {
+      signal?.throwIfAborted()
+      this.status.searchUnavailable = true
     }
     return [...all].sort((a, b) => (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0) || a.id.localeCompare(b.id)).slice(0, 16)
   }

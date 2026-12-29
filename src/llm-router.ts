@@ -304,7 +304,7 @@ export class DshRouter implements RoutingRouter {
   private experiments = new RoutingExperiments()
   private readonly budget
   constructor(private readonly llm: Pick<LlmRuntime, 'prepareCall' | 'resolveModelInfo'>,
-    private readonly selection: () => ModelSelection,
+    private readonly selection: (sessionId?: SessionId) => ModelSelection,
     private readonly timeoutMs = 30000, private readonly now: () => number = Date.now,
     private readonly variant: RoutingVariant = 'none') { this.budget = analysisBudget(llm, now) }
 
@@ -312,7 +312,7 @@ export class DshRouter implements RoutingRouter {
   async decide(input: RoutingInput, signal?: AbortSignal, sessionId?: SessionId, options: RoutingOptions = {}): Promise<RoutingResult> {
     signal?.throwIfAborted()
     const payload = routingPayload(input)
-    const selection = this.selection()
+    const selection = this.selection(sessionId)
     if (!selection.provider || !selection.model) throw new RouterFailure('ROUTER_MODEL_MISSING')
     if (selection.provider === 'theone') throw new RouterFailure('ROUTER_RECURSION_BLOCKED')
     const delay = this.budget.delay()

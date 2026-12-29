@@ -10,7 +10,7 @@ import { harness, ask, peered, textResponse } from './harness.ts'
 const source = 'ctx_qwen_9070xt', target = 'ctx_thesis'
 async function setup(root: string) {
   const app = await harness(root)
-  const handler = peered(new HostConnectionService(app.ctx, [], undefined as never))
+  const handler = peered(new HostConnectionService(app.ctx, []))
   await new Promise<void>(resolve => setImmediate(resolve))
   app.ctx.theone.store.rememberGateway('test-gateway', app.gateway.id)
   const post = async (body: unknown) => {

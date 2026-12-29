@@ -73,7 +73,7 @@ test('corrections teach terms the model picks from the message, examples are cho
   }
   const app = await harness(root, model, { routerMode: 'llm' })
   try {
-    const connection = new HostConnectionService(app.ctx, [], undefined as never)
+    const connection = new HostConnectionService(app.ctx, [])
     const handler = peered(connection)
     await new Promise<void>(resolve => setImmediate(resolve))
     const post = (path: string, body: unknown) => handler.fetch(new Request(`http://dsh.internal/api/theone/${path}`, {
@@ -101,7 +101,7 @@ test('opening another topic right after a message went elsewhere teaches that to
   const root = await mkdtemp(join(tmpdir(), 'theone-route-hint-'))
   const app = await harness(root)
   try {
-    const connection = new HostConnectionService(app.ctx, [], undefined as never)
+    const connection = new HostConnectionService(app.ctx, [])
     const handler = peered(connection)
     await new Promise<void>(resolve => setImmediate(resolve))
     const routed = await ask(app.gateway, 'Qwen 的显存设置')
@@ -136,7 +136,7 @@ test('moving a message in the topic workspace can be undone: the route, what it 
   const root = await mkdtemp(join(tmpdir(), 'theone-route-undo-'))
   const app = await harness(root)
   try {
-    const handler = peered(new HostConnectionService(app.ctx, [], undefined as never))
+    const handler = peered(new HostConnectionService(app.ctx, []))
     await new Promise<void>(resolve => setImmediate(resolve))
     const post = (body: unknown) => handler.fetch(new Request('http://dsh.internal/api/theone/routes', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }))

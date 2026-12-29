@@ -21,7 +21,7 @@ test('bubble health reads and consent responses do not assemble full catalog con
     snapshots = 0
     assert.equal(app.ctx.theone.bubbleView(app.gateway.id).health.catalog, 'ready')
     assert.equal(snapshots, 0)
-    const handler = peered(new HostConnectionService(app.ctx, [], undefined as never))
+    const handler = peered(new HostConnectionService(app.ctx, []))
     await new Promise<void>(resolve => setImmediate(resolve))
     const response = await handler.fetch(new Request('http://dsh.internal/api/theone/catalog/consent', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ consent: false }),
@@ -41,7 +41,7 @@ for (const reason of ['excluded', 'orphaned', 'archived']) test(`route correctio
   const root = await mkdtemp(join(tmpdir(), 'theone-route-reachable-')), app = await harness(root)
   try {
     const { ask } = await import('./harness.ts')
-    const handler = peered(new HostConnectionService(app.ctx, [], undefined as never))
+    const handler = peered(new HostConnectionService(app.ctx, []))
     await new Promise<void>(resolve => setImmediate(resolve))
     const first = await ask(app.gateway, 'Qwen hardware'), store = app.ctx.theone.store
     store.replaceHidden([{ id: 'ctx_thesis', reason }])
@@ -65,7 +65,7 @@ test('undo rejects an unreachable original topic before undoing learning or moun
   const root = await mkdtemp(join(tmpdir(), 'theone-route-undo-reachable-')), app = await harness(root)
   try {
     const { ask } = await import('./harness.ts')
-    const handler = peered(new HostConnectionService(app.ctx, [], undefined as never))
+    const handler = peered(new HostConnectionService(app.ctx, []))
     await new Promise<void>(resolve => setImmediate(resolve))
     const first = await ask(app.gateway, 'Qwen hardware'), store = app.ctx.theone.store
     const post = (body: unknown) => handler.fetch(new Request('http://dsh.internal/api/theone/routes', {
@@ -84,7 +84,7 @@ test('undo rejects an unreachable original topic before undoing learning or moun
 test('bubbles GET is read-only, uses coherent snapshot/event cursors and observes non-HTTP writes', { timeout: 15000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-bubble-api-')), app = await harness(root)
   try {
-    const connection = new HostConnectionService(app.ctx, [], undefined as never), handler = peered(connection)
+    const connection = new HostConnectionService(app.ctx, []), handler = peered(connection)
     await new Promise<void>(resolve => setImmediate(resolve))
     app.ctx.theone.store.rememberGateway('test-gateway', app.gateway.id)
     const get = (query = '') => handler.fetch(new Request('http://dsh.internal/api/theone/bubbles?' + query))
@@ -134,7 +134,7 @@ test('mount learning emits only a hint and explicit correction and undo retain t
   const root = await mkdtemp(join(tmpdir(), 'theone-bubble-hint-')), app = await harness(root)
   try {
     const { ask } = await import('./harness.ts')
-    const connection = new HostConnectionService(app.ctx, [], undefined as never), handler = peered(connection)
+    const connection = new HostConnectionService(app.ctx, []), handler = peered(connection)
     await new Promise<void>(resolve => setImmediate(resolve))
     const first = await ask(app.gateway, 'Qwen hardware')
     const head = app.ctx.theone.bubbles.read({ gatewayId: app.gateway.id }); assert.equal(head.kind, 'update'); if (head.kind !== 'update') return
@@ -193,7 +193,7 @@ test('open-session metadata survives restart and includes archived cold sources 
     await app.ctx.sessions.flush(older); await app.ctx.sessions.flush(newer)
     await app.close(); app = await harness(root)
     assert.ok((await app.ctx.sessionQuery.listSessions()).some(r => r.header.id === newer.id), 'newer source must be materialized on disk')
-    const handler = peered(new HostConnectionService(app.ctx, [], undefined as never))
+    const handler = peered(new HostConnectionService(app.ctx, []))
     await new Promise<void>(resolve => setImmediate(resolve))
     const response = await handler.fetch(new Request('http://dsh.internal/api/theone/bubbles'))
     const read = await response.json() as BubbleReadResponse
