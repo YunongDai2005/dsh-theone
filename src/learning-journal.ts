@@ -124,6 +124,11 @@ export class LearningJournal {
     return uniqueSources(this.sql('SELECT sources FROM learning_events WHERE stream=? AND active=1').all(stream)
       .flatMap(row => JSON.parse(String(row.sources)) as LearningSource[]))
   }
+  /** A standing rule is a replacement, not a sum of previous contributions. */
+  latestSources(stream: string, kind: string): LearningSource[] | undefined {
+    const row = this.sql('SELECT sources FROM learning_events WHERE stream=? AND kind=? AND active=1 ORDER BY id DESC LIMIT 1').get(stream, kind)
+    return row && JSON.parse(String(row.sources)) as LearningSource[]
+  }
   record<T>(stream: string, kind: string, args: unknown[], work: () => T, refused: T): T {
     if (this.replaying) return work()
     if (!this.valid(this.current)) return refused

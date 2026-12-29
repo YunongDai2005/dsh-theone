@@ -8,5 +8,5 @@
   {"id": "recheck-invalid", "text": "Plan a pottery class for Saturday", "answer": "recheck-invalid", "want": "CREATE", "layers": ["quick", "recheck", "recheck"]},
   {"id": "review", "text": "Could we pick up that old project again?", "large": true, "answer": "review", "want": "old-016", "layers": ["quick", "recheck", "review", "review", "review"]},
   {"id": "review-invalid", "text": "Could we pick up that old project again?", "large": true, "current": "old-000", "answer": "review-invalid", "want": "old-000", "layers": ["quick", "recheck", "review", "review", "review", "review"]},
-  {"id": "model-error", "text": "Discuss a completely unrelated task", "current": "a", "answer": "error", "want": "a", "layers": ["quick", "quick"]}
+  {"id": "model-error", "text": "Discuss a completely unrelated task", "current": "a", "answer": "error", "want": "CREATE", "layers": ["quick", "quick"]}
 ]

@@ -169,3 +169,8 @@ test('after "wrong topic", the wrong topic leaves that turn out of its history, 
     assert.equal(textSince(offset).includes('分错了'), false)
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
 })
+
+test('an edit notice preserves the actual filename even under a long workspace prefix', () => {
+  const events = [user('long', 'edit', 1), call('edit', { file_path: '/long/'.repeat(25) + 'bookshop/home.txt' }, 2), end('completed', 3)]
+  assert.match(topicTurn(events, 'long').changes[0], /bookshop\/home\.txt$/)
+})

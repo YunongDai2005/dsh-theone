@@ -11,7 +11,7 @@ import { harness, FixtureModel, peered, textResponse } from './harness.ts'
 
 async function fixture(mode: 'rules' | 'llm' = 'llm', root?: string) {
   root ??= await mkdtemp(join(tmpdir(), 'theone-merge-vet-'))
-  const model = new FixtureModel(), app = await harness(root, model, { routerMode: mode })
+  const model = new FixtureModel(), app = await harness(root, model, { routerMode: mode, theoneConfig: { topicCards: true } })
   const store = app.ctx.theone.store, service = app.ctx.theone as any
   let sameMatter = true, confidence = 0.96, reverse = false
   let gate: (() => Promise<void>) | undefined

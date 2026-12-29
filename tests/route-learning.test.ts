@@ -71,7 +71,7 @@ test('corrections teach terms the model picks from the message, examples are cho
     }
     yield* textResponse('好')
   }
-  const app = await harness(root, model, { routerMode: 'llm' })
+  const app = await harness(root, model, { routerMode: 'llm', theoneConfig: { topicCards: true } })
   try {
     const connection = new HostConnectionService(app.ctx, [])
     const handler = peered(connection)
@@ -85,11 +85,11 @@ test('corrections teach terms the model picks from the message, examples are cho
     assert.deepEqual(app.ctx.theone.store.learnedTerms().get('ctx_thesis'), ['消融表格'])
     // Only the correction like this message is offered as an example.
     await ask(app.gateway, '把消融表格再整理一下')
-    assert.deepEqual(payloads.at(-1)!.corrections, [{ text: 'Qwen 的消融表格', rightId: 'ctx_thesis', wrongId: 'ctx_qwen_9070xt' }])
+    assert.deepEqual(payloads.at(-1)!.corrections, [{ text: '消融表格', rightId: 'ctx_thesis', wrongId: 'ctx_qwen_9070xt' }])
     await ask(app.gateway, '明天订京都的酒店')
     assert.equal(payloads.at(-1)!.corrections, undefined)
-    // The learned term reaches the classifier as part of the topic.
-    assert.ok(payloads.at(-1)!.contexts.find(context => context.id === 'ctx_thesis')!.keywords.includes('消融表格'))
+    // The term stays local if the user is asking about something else.
+    assert.ok(!payloads.at(-1)!.contexts.find(context => context.id === 'ctx_thesis')!.keywords.includes('消融表格'))
     const listed = await (await handler.fetch(new Request('http://dsh.internal/api/theone/routes'))).json() as { stats: { total: number; corrected: number } }
     assert.equal(listed.stats.total, 4)
     assert.equal(listed.stats.corrected, 1)

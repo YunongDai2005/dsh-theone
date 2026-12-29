@@ -141,6 +141,7 @@ test('real DSH preserves topic history through hiding, continued work and restar
   }
   let app = await setup()
   try {
+    await app.setHidden(false)
     const first = await ask(app.gateway, 'Qwen 后来怎么解决的？')
     assert.match(first.output, /ctx_qwen_9070xt/)
     const topic = app.ctx.theone.store.contexts().find(item => item.id === 'ctx_qwen_9070xt')!

@@ -150,7 +150,7 @@ export declare class ContextStore {
         folders: string[];
     };
     setCatalogExcluded(kind: 'session' | 'folder', value: string, excluded: boolean): void;
-    /** An earlier chat of the user's was catalogued: TheOne's own sessions are indexed without asking. */
+    /** Whether a non-plugin session was imported. This does not imply ongoing consent. */
     hasIndexedHistory(): boolean;
     indexState(sessionId: string): {
         throughSeq: number;
@@ -234,12 +234,6 @@ export declare class ContextStore {
     /** A decision with its topic: a CREATE makes the topic (in its project's folder, when it has one). */
     private topicFor;
     /**
-     * The topic workspace a new topic joins by itself, so the user need not file it: that of a topic it
-     * draws on, else the one most topics in its project folder are in. Only a placement; the user can
-     * move it, and nothing is merged.
-     */
-    private groupForNew;
-    /**
      * Give a message being answered to another topic (its first topic handed it back), and make that
      * topic the one in use. Returns the decision it now has, or undefined when the message has no route.
      */
@@ -265,7 +259,7 @@ export declare class ContextStore {
     /** This entry's latest routes, newest first. */
     recentRoutes(gatewayKey: string, limit?: number): RouteView[];
     /** Record that a message belonged to another topic; later routing learns from it. */
-    correctRoute(messageId: string, contextId: string, now?: number): void;
+    correctRoute(messageId: string, contextId: string, now?: number, scope?: 'turn' | 'future'): void;
     /**
      * Terms a correction showed belong to a topic (positive delta) or not (negative). Weights fade
      * over time, stay within 0–5, and a term that falls to nothing is forgotten.

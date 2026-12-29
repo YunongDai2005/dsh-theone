@@ -12,6 +12,7 @@ import type { RouterReceipt } from './llm-router.ts';
 import type { LinkageSnapshot } from './catalog-types.ts';
 import { type SettingsSnapshot } from './settings-types.ts';
 import { type LinkScope } from './linkage.ts';
+import { type ReferenceStamp } from './reference-history.ts';
 import { Updater } from './update.ts';
 import { NoticeBoard } from './notices.ts';
 import { type FeedbackDraft } from './feedback.ts';
@@ -79,12 +80,18 @@ declare module '@deepseek-ai/dsh-llm' {
             kind: 'theone-context';
             form: 'recall';
             contextId: string;
+            localOnly?: boolean;
         };
-        'theone-links': {
+        'theone-links': ReferenceStamp & {
             kind: 'theone-links';
             form: 'recall';
             contextId: string;
-            related: string[];
+            scoped?: boolean;
+        };
+        'theone-outcome': {
+            kind: 'theone-outcome';
+            form: 'recall';
+            stamp: ReferenceStamp;
         };
         'theone-welcome': {
             kind: 'theone-welcome';
@@ -97,6 +104,8 @@ declare module '@deepseek-ai/dsh-llm' {
             form: 'notice';
             noticeId?: string;
             excludedRoute?: boolean;
+            expiredReference?: boolean;
+            cleanRestart?: boolean;
         };
     }
 }
@@ -262,10 +271,9 @@ export default class TheOne extends Service {
     /** Observation failures are isolated: they cannot change a route or model request. */
     private observeShadow;
     private recordShadowEvent;
-    /** This main chat's recent text turns, each attributed to the topic it was routed to. */
-    private recentMainChat;
-    /** Recover bounded routing context from DSH references after the Gateway is rebuilt. */
-    private recentMessages;
+    /** Only inspect local turns for a concrete request. Do not skip over a private or
+     * unattributed foreground answer and silently reinterpret "that" as a different one. */
+    private referenceLines;
     /** Literal Unicode search over reviewed ranges; failures are isolated per source. */
     searchHistoryDetailed(contextId: string, query: string, limit?: number, signal?: AbortSignal): Promise<{
         windows: SessionEventWindow[];
@@ -297,23 +305,14 @@ export default class TheOne extends Service {
     private refreshCompactionSummary;
     private get linkScope();
     linkageSnapshot(): LinkageSnapshot;
-    /**
-     * Cross-topic reference for a Worker about to start: the recent main chat after a topic switch,
-     * and the news of related topics (plus those the request itself named). Undefined when empty.
-     */
-    /** Confirmed facts this message might use (see fact-flow). */
-    private factCandidates;
-    /** What a topic is told about facts before its Worker answers (see fact-flow). */
-    private factDelivery;
+    /** References live only on the run that requested them. Tools never get a topic-wide grant. */
+    private readonly runReferences;
+    private readonly runFacts;
     /** The topic's own recorded facts for its Worker's descriptor; empty unless shared facts are on. */
     private ownFacts;
     private briefingFor;
-    /**
-     * Before a topic changes something for a message (edits a file, runs a command, sends something),
-     * check that it is the right topic for it: when routing hesitated, or when the target belongs to
-     * another project, ask once in main chat. Reading and answering never wait; a confident route with
-     * a target in its own project goes ahead.
-     */
+    private originalReply;
+    /** Check the operation and destination independently of which conversation answered. */
     private checkTargets;
     /** Why a change for this message may be in the wrong topic, in both languages, or undefined. */
     private targetDoubt;
@@ -322,16 +321,9 @@ export default class TheOne extends Service {
      * main chat whose turn the Worker is answering instead, naming the exact call being approved.
      */
     private forwardApprovals;
-    /**
-     * A topic another topic's Worker may read: never private or kept apart by the user, and within
-     * the linking scope. Reading it is evidence the two are related.
-     */
-    /**
-     * Search the topics that share with `reader` for `query`: those whose routed messages or entry name
-     * it, then the most recently used, five at most (each search reads that topic's sessions).
-     */
-    private searchEverywhere;
-    private readableTopic;
+    /** Answer repeat lookups from the same per-input projection. Never widen a field
+     * reference to the source conversation, even when tools supply an arbitrary topic id. */
+    private suppliedReferences;
     /** Wait briefly for the main chat to log its mirror of a Worker tool call. */
     private mirroredCall;
     /** Questions the Worker asks the user (ask_user_question) are answered in the main chat, like approvals. */
@@ -354,12 +346,6 @@ export default class TheOne extends Service {
      * still being written when the message was sent.
      */
     private classify;
-    /**
-     * Other topics this message refers to by a number, code or name only they have mentioned: the lines
-     * there that mention it. Topics kept apart from this one (private, unlinked) stay out.
-     */
-    private recallFor;
-    /** Routing evidence for `text` from each topic's routed messages and what its catalog entry and card know. */
     private routingEvidence;
     /** The user's project folders: DSH workspaces that exist, other than DSH's default one and TheOne's own. */
     private projectFolders;
@@ -444,7 +430,10 @@ export default class TheOne extends Service {
     private queueExtraction;
     /** Queue a routing card for this topic, after any extraction already queued for it. */
     private queueCard;
-    /** Append a native surface replacement; original DSH logs and external effects remain intact. */
+    /** A source/version stamp must still apply at the instant it is used. */
+    private referenceInvalid;
+    private historyMask;
+    /** Append native surface replacements. Original DSH logs and external effects remain intact. */
     private excludeWorkerSurface;
     private validMainEvents;
     private referenceSources;
@@ -467,7 +456,7 @@ export default class TheOne extends Service {
     /**
      * The user moved a message to another topic: remember it, and teach both topics. The right topic
      * gains the message's distinctive terms and the wrong one loses them; `weight` is lower for
-     * implicit signals. The model picks the terms in one small call; plain extraction is the fallback.
+     * implicit signals. Local extraction is the default. Only opt-in cards ask the model to select terms.
      */
     private applyCorrection;
     /** Ask the selected model, thinking off, for the few terms that tie a message to its topic. */
@@ -497,6 +486,9 @@ export default class TheOne extends Service {
     private routingPrior;
     /** The past corrections most like this message, as examples for the classifier. */
     private similarCorrections;
+    /** A conversation correction is not a second authorization. Check both the
+     * durable record and the mirrored calls, even before a background log read settles. */
+    private alreadyActed;
     /** The misrouted message, handed to the right topic with the user's correction. */
     private correctedInput;
     /**
@@ -535,11 +527,6 @@ export default class TheOne extends Service {
      */
     private announceMount;
     welcomeGateway(id: string, locale: string): void;
-    /**
-     * A message that draws on other topics links them. Switching between topics does not: working on
-     * several unrelated things at once is what TheOne is for.
-     */
-    private learnFromRoute;
     /**
      * Settle a run when the main chat turn closes: record the outcome and free the gateway once the
      * Worker is idle. An abandoned (cancelled or failed) turn is recorded as failed immediately.

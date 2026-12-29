@@ -1,5 +1,5 @@
 /**
- * First-run setup: a full-window flow, one question per page, the way a phone is set up. Each answer is an
+ * Optional setup opened from the menu, with one question per page. Each answer is an
  * existing setting (sorting earlier chats, where topic sessions live, how topics are marked in main chat),
  * so nothing new is stored; every choice can be changed later in TheOne's settings.
  */

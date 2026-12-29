@@ -1,7 +1,7 @@
 import type { SettingsSnapshot } from './settings-types.ts'
 
 /**
- * First-run setup: a full-window flow, one question per page, the way a phone is set up. Each answer is an
+ * Optional setup opened from the menu, with one question per page. Each answer is an
  * existing setting (sorting earlier chats, where topic sessions live, how topics are marked in main chat),
  * so nothing new is stored; every choice can be changed later in TheOne's settings.
  */
@@ -102,17 +102,17 @@ export async function openSetup({ t, cellFrame, signal, onClose, newsOnly = fals
   if (signal.aborted) return
   const questions: Question[] = []
   // Someone who already agreed to sorting is not asked again; a disabled catalog cannot be asked about at all.
-  if (catalog && catalog.status.consent !== 'granted') questions.push({ key: 'sort', title: t('setup.sortTitle'), body: t('setup.sortBody'), pick: 0, options: [
-    { icon: 'absorb', hero: 0, label: t('setup.sortYes'), hint: t('setup.sortYesHint'), recommended: true },
+  if (catalog && catalog.status.consent !== 'granted') questions.push({ key: 'sort', title: t('setup.sortTitle'), body: t('setup.sortBody'), pick: 1, options: [
+    { icon: 'absorb', hero: 0, label: t('setup.sortYes'), hint: t('setup.sortYesHint') },
     { icon: 'loose', hero: 1, label: t('setup.sortNo'), hint: t('setup.sortNoHint') }] })
   if (settings) {
     questions.push({ key: 'side', title: t('setup.sideTitle'), body: t('setup.sideBody'), pick: settings.savedValues.hideTopicSessions ? 1 : 0, options: [
-      { icon: 'sidebar', hero: 0, label: t('setup.sideShow'), hint: t('setup.sideShowHint'), recommended: true },
-      { icon: 'list', hero: 1, label: t('setup.sideHide'), hint: t('setup.sideHideHint') }] })
-    questions.push({ key: 'tag', title: t('setup.tagTitle'), body: t('setup.tagBody'), pick: 0, options: [
-      { icon: 'some', hero: 1, label: t('setup.tagSwitch'), hint: t('setup.tagSwitchHint'), recommended: true },
+      { icon: 'sidebar', hero: 0, label: t('setup.sideShow'), hint: t('setup.sideShowHint') },
+      { icon: 'list', hero: 1, label: t('setup.sideHide'), hint: t('setup.sideHideHint'), recommended: true }] })
+    questions.push({ key: 'tag', title: t('setup.tagTitle'), body: t('setup.tagBody'), pick: notices.indexOf(settings.savedValues.routeNotice), options: [
+      { icon: 'some', hero: 1, label: t('setup.tagSwitch'), hint: t('setup.tagSwitchHint') },
       { icon: 'all', hero: 2, label: t('setup.tagAll'), hint: t('setup.tagAllHint') },
-      { icon: 'none', hero: 0, label: t('setup.tagNone'), hint: t('setup.tagNoneHint') }] })
+      { icon: 'none', hero: 0, label: t('setup.tagNone'), hint: t('setup.tagNoneHint'), recommended: true }] })
   }
 
   const hint = (option: Option) => option.recommended ? `<b>${escape(t('setup.recommended'))}</b>${escape(option.hint)}` : escape(option.hint)

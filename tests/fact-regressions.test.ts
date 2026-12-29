@@ -141,7 +141,7 @@ test('accepting "your suggestion" by name is an acceptance; a hedge of the user�
   assert.equal(accepts('好，就按你说的，不过人数可能还要变'), false)
 })
 
-test('a reaffirmed value moves the dependency on without a "700 → 700" notice', async () => {
+test('updates reach an existing reader only on a new request', async () => {
   const { factDelivery } = await import('../src/fact-flow.ts')
   const s = new ContextStore(':memory:')
   s.seed([{ id: 'a', title: 'a', summary: '', entities: [], keywords: [], lastState: '' }, { id: 'b', title: 'b', summary: '', entities: [], keywords: [], lastState: '' }])
@@ -149,10 +149,15 @@ test('a reaffirmed value moves the dependency on without a "700 → 700" notice'
   factDelivery(s, 'auto', 'b', [first.id]).commit()
   assert.equal(write(s, '700', 5).fact?.version, 2)
   const quiet = factDelivery(s, 'auto', 'b', [])
-  assert.deepEqual(quiet.notices, [])
+  assert.deepEqual(quiet.facts, [])
   quiet.commit()
-  assert.equal(s.dependencies('b')[0].versionSeen, 2)
-  // A real change after that is still told, from the value the topic last saw.
+  assert.equal(s.dependencies('b')[0].versionSeen, 1)
+  // A real change also stays local until requested.
   write(s, '650', 9)
-  assert.deepEqual(factDelivery(s, 'auto', 'b', []).notices, ['- 【a】预算：700 → 650（第 3 版）'])
+  assert.deepEqual(factDelivery(s, 'auto', 'b', []).facts, [])
+  const request = factDelivery(s, 'auto', 'b', [first.id])
+  assert.match(request.facts[0], /预算 = 650/)
+  request.commit()
+  assert.equal(s.dependencies('b')[0].versionSeen, 3)
+  s.close()
 })

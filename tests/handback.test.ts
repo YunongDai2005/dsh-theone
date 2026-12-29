@@ -45,7 +45,7 @@ test('a topic that is handed a message not its own gives it back, and main chat 
     const store = app.ctx.theone.store
     const decision = store.route(result.input.id)?.decision
     assert.equal(decision?.contextId, 'ctx_thesis')
-    assert.match(decision?.reason ?? '', /^handback:/)
+    assert.equal(decision?.reason, 'handback:worker', 'the wrong topic’s explanation stays out of the new route')
     assert.equal(store.current('test-gateway'), 'ctx_thesis')
     assert.equal(store.topicRun(result.input.id)?.contextId, 'ctx_thesis')
     const observed = app.ctx.theone.bubbleView(app.gateway.id).workItems.filter(item => item.primaryMessageId === result.input.id)

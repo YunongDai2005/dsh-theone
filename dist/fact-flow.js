@@ -1,8 +1,9 @@
-import { LINK_SIGNAL, mayShare, relatedTopics } from "./linkage.js";
+import { requestsFact, requestsReference } from "./turn-reference.js";
+import { mayShare, relatedTopics } from "./linkage.js";
 import { FACT_KINDS, FACT_LIMITS, factKey, factLine, findQuote, rankCandidates, retracts, safe, verify, within } from "./facts.js";
 /** Confirmed facts this message might use, best first, within budget. Ranking only. */
-export function factCandidates(store, scope, text, recent, currentId) {
-    if (scope === 'off')
+export function factCandidates(store, scope, text, _recent, currentId) {
+    if (scope === 'off' || !requestsReference(text))
         return [];
     // A topic whose conversations are gone or archived offers nothing (see HistoryCatalog.reconcile).
     const hidden = store.hiddenReasons();
@@ -10,63 +11,33 @@ export function factCandidates(store, scope, text, recent, currentId) {
     const related = new Map(currentId ? relatedTopics(store, currentId, scope, 10).map(topic => [topic.id, topic.score]) : []);
     // The current topic's own facts are candidates too: the message may be moving elsewhere with them.
     // A first filter for the topic in view; delivery checks again against the topic finally chosen.
-    const pool = store.sharedFacts().filter(fact => titles.has(fact.contextId) &&
+    const pool = store.sharedFacts().filter(fact => titles.has(fact.contextId) && requestsFact(text, fact.label) &&
         (currentId ? !mayShare(store, scope, fact.contextId, currentId) : !store.isPrivate(fact.contextId)))
         .map(fact => ({ ...fact, topicTitle: titles.get(fact.contextId), related: related.get(fact.contextId) ?? 0 }));
-    return rankCandidates(pool, [...recent.slice(-2), text].join('\n'));
+    return rankCandidates(pool, text);
 }
 /**
- * What a topic is told about facts before its Worker answers: changes to facts it used before
- * (also on a plain "go on") and the facts this request imports. Every fact is checked here, against
- * the topic finally chosen and the settings now; nothing is recorded until `commit`.
+ * Only supply explicitly requested versions. A dependency is delivery provenance,
+ * never a subscription to future changes. Recheck it when the turn actually lands.
  */
 export function factDelivery(store, scope, contextId, imports, inputId) {
-    const hidden = store.hiddenReasons();
-    const titles = new Map(store.contexts().filter(context => !hidden.has(context.id)).map(context => [context.id, context.title]));
-    const allowed = (sourceId) => titles.has(sourceId) && !mayShare(store, scope, sourceId, contextId);
-    const notices = [];
-    const quiet = [];
-    const noticed = new Set();
-    for (const dependency of store.dependencies(contextId)) {
-        const fact = store.fact(dependency.factId);
-        const label = safe(fact?.label ?? '一个要点', 40);
-        if (!fact || fact.deletedAt !== undefined || !allowed(fact.contextId)) {
-            // Only the name: a topic that may no longer share must not leak its new value.
-            notices.push({ line: `- 之前引用的「${label}」不再可用，不要再使用它之前的值。`, commit: () => store.forgetDependency(contextId, dependency.factId) });
-        }
-        else if (fact.version > dependency.versionSeen) {
-            const title = safe(titles.get(fact.contextId), 40);
-            const before = store.factVersion(fact.id, dependency.versionSeen);
-            // The same value said again (a reaffirmation is a new version): nothing to tell; move the mark on.
-            if (before && before.status === fact.status && before.value === fact.value) {
-                quiet.push(() => store.recordDelivery(contextId, fact, 'notice', inputId));
-                continue;
-            }
-            const line = fact.status !== 'confirmed' ? `- 【${title}】${label}：已撤回或目前没有确认的值，不要再使用之前的值。`
-                : before?.status === 'confirmed' ? `- 【${title}】${label}：${safe(before.value ?? '', 80)} → ${safe(fact.value ?? '', 80)}（第 ${fact.version} 版）`
-                    : `- 【${title}】${label}：重新确认为 ${safe(fact.value ?? '', 80)}（第 ${fact.version} 版）`;
-            notices.push({ line, commit: () => store.recordDelivery(contextId, fact, 'notice', inputId) });
-        }
-        else
-            continue;
-        noticed.add(dependency.factId);
-    }
-    const facts = [];
-    for (const id of new Set(imports)) {
+    const candidates = [...new Set(imports)].flatMap(id => {
         const fact = store.fact(id);
-        if (!fact || noticed.has(id) || fact.deletedAt !== undefined || fact.status !== 'confirmed' || fact.contextId === contextId || !allowed(fact.contextId))
-            continue;
-        facts.push({ line: factLine(fact, titles.get(fact.contextId)), commit: () => {
-                store.recordDelivery(contextId, fact, 'route', inputId);
-                store.withLearning([...(inputId ? [store.learningJournal.source(inputId, contextId)] : []), ...store.factLearningSources(fact.id, fact.version)], () => store.learnLink(contextId, fact.contextId, LINK_SIGNAL.mention));
-            } });
-    }
-    const fit = (items, budget) => items.slice(0, within(items.map(item => item.line), budget).length);
-    const sentNotices = fit(notices, FACT_LIMITS.noticeBudget), sentFacts = fit(facts, FACT_LIMITS.briefingBudget);
-    return { notices: sentNotices.map(item => item.line), facts: sentFacts.map(item => item.line),
-        commit: () => { for (const item of [...sentNotices, ...sentFacts])
-            item.commit(); for (const mark of quiet)
-            mark(); } };
+        if (!fact || fact.deletedAt !== undefined || fact.status !== 'confirmed' || fact.contextId === contextId ||
+            mayShare(store, scope, fact.contextId, contextId))
+            return [];
+        return [{ id, version: fact.version, line: factLine(fact, fact.contextId) }];
+    });
+    const facts = within(candidates.map(item => item.line), FACT_LIMITS.briefingBudget);
+    const selected = candidates.slice(0, facts.length).map(({ id, version }) => ({ id, version }));
+    return { facts, selected, commit: () => {
+            for (const item of selected) {
+                const fact = store.fact(item.id);
+                if (fact && fact.version === item.version && fact.status === 'confirmed' && fact.deletedAt === undefined &&
+                    !mayShare(store, scope, fact.contextId, contextId))
+                    store.recordDelivery(contextId, fact, 'route', inputId);
+            }
+        } };
 }
 /** The topic's own recorded facts, with ids and versions, for its Worker's descriptor. */
 export function ownFactsText(store, contextId) {

@@ -9,7 +9,7 @@ import type { ApprovalOutcome, ApprovalRequestEvent } from '@deepseek-ai/dsh-use
 import { harness, ask, FixtureModel, textResponse } from './harness.ts'
 
 /** A topic that edits a file on its first step, with an approval service answering `answer`. */
-async function editing(name: string, answer: ApprovalOutcome) {
+async function editing(name: string, answer: ApprovalOutcome, paths = ['notes.md','notes.md']) {
   const root = await mkdtemp(join(tmpdir(), `theone-targets-${name}-`))
   const model = new FixtureModel()
   model.behavior = async function* (options) {
@@ -19,7 +19,7 @@ async function editing(name: string, answer: ApprovalOutcome) {
     if (results.length < 2) {
       const id = ToolCallId(`edit-${results.length}`)
       yield { type: 'block-start', index: 0, blockType: 'tool-call' }
-      yield { type: 'block-end', index: 0, block: { type: 'tool-call', id, name: 'edit', arguments: JSON.stringify({ file_path: 'notes.md' }) } }
+      yield { type: 'block-end', index: 0, block: { type: 'tool-call', id, name: 'edit', arguments: JSON.stringify({ file_path: paths[results.length] }) } }
       yield { type: 'finish', reason: { kind: 'tool-calls' } }
     } else yield* textResponse('改好了')
   }
@@ -40,7 +40,7 @@ test('when routing hesitated, a topic asks once before changing anything; confir
     const result = await ask(t.app.gateway, 'Qwen 和论文的进度整理到笔记里')
     assert.equal(result.output, '改好了')
     assert.equal(t.asked.length, 1)
-    assert.match(String(t.asked[0].displayReason?.zh), /放在了「Qwen \/ RX 9070 XT」，但也可能是「Video Attention Thesis」的事/)
+    assert.match(String(t.asked[0].displayReason?.zh), /确定要改「Qwen \/ RX 9070 XT」吗？也有可能是「Video Attention Thesis」/)
     assert.equal(t.asked[0].agent, t.app.gateway, 'asked in main chat')
     assert.equal(t.edits(), 2)
   } finally { await t.close() }
@@ -55,6 +55,15 @@ test('declined, the change is not made; a confident route changes things without
     t.asked.length = 0
     await ask(t.app.gateway, 'Qwen 的笔记整理一下')
     assert.equal(t.asked.length, 0)
+    assert.equal(t.edits(), 2)
+  } finally { await t.close() }
+})
+
+test('a confirmation does not cover another file in the same message', { timeout: 30000 }, async () => {
+  const t = await editing('new-path','allowed-once',['notes.md','other.md'])
+  try {
+    await ask(t.app.gateway, 'Qwen 和论文的进度整理到笔记里')
+    assert.equal(t.asked.length, 2)
     assert.equal(t.edits(), 2)
   } finally { await t.close() }
 })

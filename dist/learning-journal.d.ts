@@ -43,6 +43,8 @@ export declare class LearningJournal {
     using<T>(sources: readonly LearningSource[], work: () => T): T;
     get activeSources(): LearningSource[];
     dependencies(stream: string): LearningSource[];
+    /** A standing rule is a replacement, not a sum of previous contributions. */
+    latestSources(stream: string, kind: string): LearningSource[] | undefined;
     record<T>(stream: string, kind: string, args: unknown[], work: () => T, refused: T): T;
     /** Invalidation and replay share the caller's correction transaction. */
     rebuild(streams?: readonly string[]): void;

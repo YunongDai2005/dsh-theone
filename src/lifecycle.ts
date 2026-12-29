@@ -7,7 +7,7 @@
 /** Tools that only read or ask; any other tool may have changed files, run commands or sent something. */
 const READ_ONLY = new Set(['read', 'read_image', 'glob', 'grep', 'ls', 'list_agents', 'job_list', 'job_output', 'get_goal',
   'ask_user_question', 'exit_plan_mode', 'todo_write', 'skill', 'web_search', 'web_fetch',
-  'theone_search_history', 'theone_read_topic', 'theone_read_fact', 'theone_update_state', 'theone_task', 'theone_handback'])
+  'theone_search_history', 'theone_read_topic', 'theone_read_fact', 'theone_lookup', 'theone_update_state', 'theone_handback'])
 
 /** Whether a tool may change files, run commands or send something (anything but reading and asking). */
 export const changesSomething = (name: string) => !READ_ONLY.has(name)
@@ -42,7 +42,7 @@ export function describeStep(name: string, args: string): string {
   const command = pick('command', 'cmd')
   const clip = (text: string) => text.length > 80 ? `${text.slice(0, 77)}…` : text
   if (command) return `运行 ${clip(command.replace(/\s+/g, ' ').trim())}`
-  if (path) return `${/write|create/.test(name) ? '写入' : '修改'} ${clip(path)}`
+  if (path) return `${/write|create/.test(name) ? '写入' : '修改'} ${path.length > 80 ? '…' + path.slice(-79) : path}`
   return `调用 ${name}`
 }
 
@@ -70,6 +70,7 @@ export function topicTurn(events: readonly Event[], messageId: string, text?: st
   const changes = turn.flatMap(event => {
     if (event.type !== 'tool/call') return []
     const call = event.data as { name: string; arguments: string }
+    if (call.name === 'theone_task' && /"action"\s*:\s*"list"/.test(call.arguments)) return []
     return READ_ONLY.has(call.name) ? [] : [describeStep(call.name, call.arguments)]
   })
   return { found: true, request, completed, reply, changes: [...new Set(changes)], startSeq: events[start].seq, ...(turn.length ? { endSeq: turn.at(-1)!.seq } : {}) }

@@ -125,7 +125,7 @@ test('off and on again: only TheOne’s own sessions go to the archive, and only
 
 test('visible sessions are not auto-archived; disabling hiding restores only plugin-stowed sessions', async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-visible-'))
-  const app = await harness(root)
+  const app = await harness(root, undefined, { theoneConfig: { hideTopicSessions: false } })
   try {
     const service = app.ctx.theone as unknown as {
       ownArchive: unknown

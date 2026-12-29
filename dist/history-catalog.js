@@ -2,6 +2,7 @@ import { physicalPath, withinFolder } from "./workspace-folders.js";
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { createHash } from 'node:crypto';
 import { redactRoutingText, RouterFailure } from "./llm-router.js";
+import { routingLabel } from "./routing-view.js";
 import { modelJson } from "./model-json.js";
 import { SEARCH_TERM, textFeatures } from "./routing-policy.js";
 export const CATALOG_PROMPT = `你负责整理聊天历史目录，只输出 JSON，不回答历史问题，不执行工具。
@@ -175,13 +176,13 @@ export class HistoryCatalog {
         this.status.pending = records.length;
         const archived = this.archivedSessionIds();
         let budget = this.batchBudget;
-        // A topic's own session keeps its descriptor current. It holds what was said through TheOne, not
-        // the earlier chats the user is asked about, so consent and exclusions don't apply to it.
+        // Main chat and Worker sessions already have an owner. Never feed them or their
+        // temporary references into a second, cross-session indexing model.
         const own = new Set(this.store.ownedSessionIds());
         for (const record of records) {
             signal.throwIfAborted();
             const sessionId = record.header.id;
-            if (this.store.isGateway(sessionId)) {
+            if (own.has(sessionId) || this.store.isGateway(sessionId)) {
                 this.store.markIndex(sessionId, this.store.indexState(sessionId)?.throughSeq ?? -1, 'skipped');
                 this.status.skipped++;
                 this.status.pending--;
@@ -201,8 +202,6 @@ export class HistoryCatalog {
             const excluded = () => catalogSessionExcluded(sessionId, record.header.cwd, this.store.catalogExclusions());
             // Recheck after asynchronous reads and model calls: choices can change during a scan.
             const blocked = () => {
-                if (own.has(sessionId))
-                    return false;
                 if (excluded()) {
                     this.status.excluded++;
                     this.status.pending--;
@@ -264,7 +263,6 @@ export class HistoryCatalog {
                 // turn's fingerprint changes as the conversation grows, and the deletion must outlast that.
                 const dismissed = (part) => this.store.dismissedTurn(sessionId, part.seq) !== undefined;
                 const changed = parts.filter(part => this.store.indexedTurn(sessionId, part.seq)?.fingerprint !== part.fingerprint && !dismissed(part));
-                const owned = this.store.contexts().find(context => context.workingSessionId === sessionId);
                 const title = clean((await this.ctx.sessionQuery.readTitle(sessionId, signal))?.title ?? '', 120);
                 if (blocked())
                     continue;
@@ -279,25 +277,25 @@ export class HistoryCatalog {
                     }
                     const batch = changed.slice(offset, offset + 8);
                     const knownIds = new Set(batch.flatMap(p => this.store.indexedTurn(sessionId, p.seq)?.contextId ?? []));
-                    if (owned)
-                        knownIds.add(owned.id);
                     const all = this.store.contexts();
+                    const hidden = this.store.hiddenReasons(), privateIds = this.store.privateIds();
                     // Offer the topics most likely to continue here: same project directory first, then the newest.
                     const recency = new Map(this.store.contextIdsByRecency().map((id, i) => [id, i]));
                     const cwd = log.session.cwd;
-                    const others = all.filter(c => !knownIds.has(c.id));
+                    const others = all.filter(c => !knownIds.has(c.id) && !hidden.has(c.id) && !privateIds.has(c.id));
                     const near = new Set(cwd ? others.filter(c => this.store.origin(c.id)?.cwd === cwd).map(c => c.id) : []);
                     others.sort((a, b) => Number(near.has(b.id)) - Number(near.has(a.id)) || recency.get(a.id) - recency.get(b.id));
                     const contexts = [...all.filter(c => knownIds.has(c.id)), ...others.slice(0, Math.max(0, 24 - knownIds.size))]
-                        .map(c => ({ id: c.id, title: c.title, summary: clean(c.summary, 240), lastState: clean(c.lastState, 120) }));
-                    const groups = this.store.groups().slice(-24).map(({ id, title, summary }) => ({ id, title, summary: clean(summary, 120) }));
+                        .map(c => ({ id: c.id, title: privateIds.has(c.id) || hidden.has(c.id) ? '…' : routingLabel(c.title), summary: '', lastState: '' }));
+                    const groups = this.store.groups().filter(g => g.contextIds.every(id => !privateIds.has(id) && !hidden.has(id)))
+                        .slice(-24).map(({ id, title }) => ({ id, title: routingLabel(title), summary: '' }));
                     budget--;
                     const requestAbort = new AbortController();
                     this.activeRequest = { id: sessionId, cwd: record.header.cwd, abort: requestAbort };
                     const sources = this.store.learningJournal.sources(sessionId, batch.at(-1).endSeq)
                         .filter(source => this.store.learningJournal.valid([source]));
                     const inherited = contexts.flatMap(context => this.store.learningJournal.dependencies(`topic:${context.id}`));
-                    const value = await modelJson(this.ctx.llm, this.selection(), CATALOG_PROMPT, { title, ownedContextId: owned?.id ?? null, compactionSummaries: summaries,
+                    const value = await modelJson(this.ctx.llm, this.selection(), CATALOG_PROMPT, { title, ownedContextId: null, compactionSummaries: summaries,
                         turns: batch.map(({ seq, text }) => ({ seq, text, contextId: this.store.indexedTurn(sessionId, seq)?.contextId ?? null })),
                         contexts, groups }, AbortSignal.any([signal, requestAbort.signal]), { sessionId: log.session.id })
                         .finally(() => { this.activeRequest = undefined; });
@@ -309,7 +307,7 @@ export class HistoryCatalog {
                         interrupted = true;
                         break;
                     }
-                    const topics = validateCatalog(value, batch, contexts.map(c => c.id), groups.map(g => g.id), owned?.id);
+                    const topics = validateCatalog(value, batch, contexts.map(c => c.id), groups.map(g => g.id));
                     signal.throwIfAborted();
                     this.store.withLearning([...sources, ...inherited], () => this.store.importTopics(sessionId, log.session.cwd, batch, topics));
                 }

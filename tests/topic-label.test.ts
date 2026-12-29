@@ -125,14 +125,21 @@ test('merging keeps the target label and unmerging restores the source label', (
   } finally { store.close() }
 })
 
-test('a duplicate CREATE cannot overwrite an existing topic label', () => {
+test('a same-title new request has its own label and an explicit return keeps the original label', () => {
   const decision = validateRoutingDecision({ ...create, label: '新短名' }, { ...input, contexts: [topic] })
-  assert.equal(decision.action, 'MOUNT')
-  assert.equal(decision.label, undefined)
+  assert.equal(decision.action, 'CREATE')
+  assert.equal(decision.title, '日本旅行 (2)')
+  assert.equal(decision.label, '新短名')
+  const resume = validateRoutingDecision({ ...create, label: '不应改名' }, { ...input, text: '继续日本旅行路线', contexts: [topic] })
+  assert.equal(resume.action, 'MOUNT')
+  assert.equal(resume.label, undefined)
   const store = new ContextStore(':memory:')
   try {
     store.seed([topic])
-    store.plan('existing', 'main', scope.gatewayKey, decision)
+    const created = store.plan('new', 'main', scope.gatewayKey, decision)
+    assert.notEqual(created.decision.contextId, topic.id)
+    assert.equal(labelOf(store, created.decision.contextId!), '新短名')
+    store.plan('existing', 'main', scope.gatewayKey, resume)
     assert.equal(labelOf(store), '日本游')
   } finally { store.close() }
 })
@@ -162,7 +169,7 @@ for (const variant of ['none', 'compact'] as const) {
   })
 }
 
-for (const mode of ['rules', 'failure'] as const) test(`${mode} keeps the original rule label and call count`, async () => {
+for (const mode of ['rules', 'failure'] as const) test(`${mode} bypasses classification on an explicit new topic`, async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-label-fallback-'))
   const model = new FixtureModel()
   let classifications = 0
@@ -180,8 +187,8 @@ for (const mode of ['rules', 'failure'] as const) test(`${mode} keeps the origin
     assert.equal(route.decision.action, 'CREATE')
     assert.equal(store.contexts().find(row => row.id === route.decision.contextId)?.label, undefined)
     assert.equal(labelOf(store, route.decision.contextId), '日本旅行')
-    assert.equal(classifications, mode === 'rules' ? 0 : 1)
-    assert.equal(model.requests.length, mode === 'rules' ? 1 : 2)
+    assert.equal(classifications, 0)
+    assert.equal(model.requests.length, 1)
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
 })
 
@@ -210,4 +217,13 @@ test('a spoken correction creates a topic with the classifier label', async () =
     assert.equal(classifications, 2, 'one original classification and one correction classification')
     assert.equal(store.routeReceipt(fixed.input.id)?.calls, 1)
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+test('a generated title and display label cannot invent a stay longer than the supplied dates', () => {
+  const proposal = { ...create, title: '规划大理五天行程预算', label: '五天游' }
+  const result = validateRoutingDecision(proposal, { ...input, text:'5 月 12 到 15 日去大理，预算六千。' })
+  assert.equal(result.title, '规划大理行程预算')
+  assert.doesNotMatch(result.label ?? '', /五天/)
+  assert.equal(validateRoutingDecision(proposal, { ...input, text:'大理五天怎么玩？' }).title, proposal.title)
+  assert.equal(validateRoutingDecision({ ...create, title:'Dali 5-day trip' }, { ...input, text:'Plan Dali for May 12–15' }).title, 'Dali trip')
 })

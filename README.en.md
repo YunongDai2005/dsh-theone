@@ -4,7 +4,7 @@
   </picture>
 </h1>
 
-<p align="center"><b>TheOne is a conversation-routing plugin for DeepSeek Harness (DSH).</b><br>You talk in one chat; it routes every message to its own topic's separate session. Topics keep their context apart, remember where they stood days later, and can work at the same time in the background.</p>
+<p align="center"><b>TheOne routes conversations in DeepSeek Harness.</b><br>Stay in one chat. Ask a side question, pick up a draft or switch projects without choosing a conversation or folder.</p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-theone"><img alt="npm" src="https://img.shields.io/npm/v/dsh-theone?color=a75b1e&label=npm"></a>
@@ -22,7 +22,7 @@
   </picture>
 </p>
 
-<p align="center"><sub>The Yunnan trip, then the GPU, then something new, and for the unsure last message the other candidate lights up; nothing was clicked. The cluster on the left is TheOne's real drawing code; the window is a mock-up and the conversation an example.</sub></p>
+<p align="center"><sub>This demo enables the optional topic bubbles. It uses the real renderer with a sample window and conversation. Bubbles start hidden.</sub></p>
 
 <p align="center"><b>Install:</b> in DSH open <b>Plugins → Add plugin</b>, enter <code>dsh-theone</code> and install. No extra API key.</p>
 
@@ -40,17 +40,18 @@
 
 If you work on one thing at a time and keep few chats, you don't need it.
 
-## Highlights
+## Try it in one conversation
 
-- **Conversation routing.** Each message is routed automatically: continue the current topic, return to an earlier one, or start a new one. 96.3% routed correctly on the public InterleaveBench benchmark.
-- **Separate context per topic.** Each topic is its own DSH session with its own context, project folder and progress notes, so it picks up where it left off days later.
-- **Several topics at once.** Bring up something else while a reply is running and that topic starts in the background; up to three topics work at the same time.
-- **See where each message goes.** Topics are a cluster of cells under main chat; when routing was unsure, the other candidates stay lit and opening one moves the message.
-- **Checks before acting.** If a message may belong to another topic or project, it asks before its first file change or command; "wrong topic" moves it, and the move can be undone.
-- **Feels native.** Thinking, tool cards, approvals, questions, todo lists and mid-reply steering work as usual, and work carries on after a DSH restart.
-- **Nothing extra to set up.** No separate API key: it uses the model you chose in DSH, and your data stays on your computer.
+- Start with “I’m going to Dali May 12–15 with a budget of 6,000 yuan.” Then ask “How do you spell latte?”
+- Ask “If my hotel is 480 yuan a night, how much is left?” TheOne resumes the trip. Three nights leave 4,560 yuan.
+- Ask “Use those dates to write a leave request.” The draft borrows the dates alone. “Make it more casual” continues the draft.
+- “What if the hotel is 380 a night?” returns to the trip. You have 4,860 yuan left.
 
-## Using the topic cluster
+These are example replies. TheOne selects a conversation. DSH provides the model, tools and approvals. If an operation could affect the wrong file, you can confirm its target in chat.
+
+## Optional topic view
+
+Right-click **TheOne · Main chat** to open topic workspaces, settings or **Show topic bubbles**. The images below show this optional view.
 
 <table>
 <tr>
@@ -67,11 +68,11 @@ If you work on one thing at a time and keep few chats, you don't need it.
 
 1. Set up a model in DSH and check that an ordinary chat works.
 2. Open **Plugins → Add plugin**, enter `dsh-theone`, and install.
-3. Click **TheOne · Main chat** in the sidebar and start talking.
+3. Open **TheOne · Main chat** in the sidebar and type. Setup and importing earlier chats are optional.
 
 Supports DSH `0.4.0-rc.1`, `0.3.0-rc.5`, and the 0.2 line starting at `0.2.0-rc.2`. To run the DSH `0.4.0-rc.1` CLI, use Node.js 24.x from 24.22.3 onward, or 26.13.1 or later.
 
-The interface follows DSH's language (English / Simplified Chinese). Click the download icon beside TheOne when an update is available.
+The interface follows DSH’s language setting (English or Simplified Chinese). When an update is available, use the download icon next to TheOne.
 
 <details>
 <summary><b>New to DSH? A step-by-step walkthrough</b></summary>
@@ -91,7 +92,7 @@ The interface follows DSH's language (English / Simplified Chinese). Click the d
 
 ## How it works
 
-You talk in one main chat. Each message is routed first: continue the current topic, return to an earlier one, or start a new one. Every topic is a separate DSH background session that reasons, calls tools and compacts its own context; its answer streams back into main chat, so what you see is always one ordinary conversation.
+Each matter has its own DSH session. TheOne first chooses where to answer, then checks which details the request needs from another session. A switch, a matching code or a shared folder alone never attaches the previous conversation.
 
 <picture>
   <img alt="How TheOne works: you talk in main chat, the router sends each message to its topic's own session, and answers come back to main chat" src="https://raw.githubusercontent.com/YunongDai2005/dsh-theone/main/docs/images/theone-how-it-works-en-dark.svg" width="100%">
@@ -101,21 +102,21 @@ You talk in one main chat. Each message is routed first: continue the current to
   <img alt="InterleaveBench dev set, 40 conversations, starting with no topics: TheOne 0.3.38 routes 96.3% correctly, all in one session 44.5%, keyword search 39.9%, new topic each message 9.8%" src="https://raw.githubusercontent.com/YunongDai2005/dsh-theone/main/docs/images/theone-benchmark-en-dark.svg" width="100%">
 </picture>
 
-On the public InterleaveBench benchmark (50 conversations, 2,466 messages, one person pushing 3–5 things forward in the same chat), TheOne 0.3.38 starting with no topics routes **96.3%** of messages correctly, **97.1%** on ten conversations kept aside while tuning; putting everything in one session gets 44.5%. Data, code and scoring are in [`eval/`](https://github.com/YunongDai2005/dsh-theone/tree/main/eval); full results are in the [guide](https://github.com/YunongDai2005/dsh-theone/blob/main/docs/guide.md#how-well-does-it-route).
+The chart reports **historical results for 0.3.38**. Routing inputs and defaults have changed. The chart does not measure the current build. See the [evaluation data and scripts](https://github.com/YunongDai2005/dsh-theone/tree/main/eval).
 
 ## FAQ
 
 **How is this different from memory plugins such as MemOS?**<br>
-A memory plugin gives the AI one shared memory store and recalls from it. TheOne routes conversations: different matters go to different sessions, and each session's own context, topic card and progress notes are that matter's memory, so matters never mix.
+One chat is the entry point to separate DSH sessions. You can ask for a date, amount or format from another conversation. Otherwise its transcript stays in that session.
 
 **Will it cost a lot?**<br>
-Each message adds one short routing call with thinking off; about one in six gets a second look with thinking on, and "ok" or "go on" skip even the first. With DeepSeek V4.1 Flash, routing costs about $0.50 per thousand messages, roughly $2 a month at 100 messages a day. The work itself uses your chosen model, billed as usual.
+Clear follow-ups such as “make it shorter” may skip classification. Other messages can add classification and review calls. Usage depends on your model and requests. DSH handles the answer and tools as usual.
 
 **Where does my data go? Is there a server?**<br>
-No server. Your data stays on your computer, and requests go straight to the model provider you chose in DSH, never through TheOne's servers; API keys, passwords and the like are removed from what routing sees. See [data and privacy](https://github.com/YunongDai2005/dsh-theone/blob/main/docs/guide.md#data-and-privacy).
+The catalog is local. Your model provider receives the request, short candidate labels and matching cues for classification. Answering uses the selected session’s context, requested references and tool results. See [Data and privacy](https://github.com/YunongDai2005/dsh-theone/blob/main/docs/guide.md#data-and-privacy).
 
 **What if a message lands in the wrong topic?**<br>
-Say "wrong topic", or open the lit candidate topic and move the message there. The wrong topic forgets that turn and TheOne learns from the correction; anything the turn already changed is listed for you, never undone behind your back.
+Say “I meant the bookshop”, “Keep that separate” or “Wrong topic”. You can review earlier actions. Correcting the destination does not undo or repeat them.
 
 **Will it change my existing chats?**<br>
 No. Organising old chats needs your consent first, and it only reads. Uninstall TheOne and your chats are all still there.
@@ -131,6 +132,7 @@ Use Feedback at the bottom of Topic workspaces: it includes the version and diag
 
 ## Recent changes
 
+**Unreleased build**　Start typing immediately. Importing chats and showing topic bubbles are optional. Cross-topic requests borrow specific details. The published 0.5.0 package still has the earlier behavior.
 Version 0.5.0 supports DSH 0.4.0-rc.1. Switch models in main chat and continue an existing topic with its progress intact. Main chat shows results from topic-specific tools and recognizes multiple project folders in one workspace. With history indexing enabled, routing can find older topics through DSH's new search service.
 
 Version 0.4.7 restores tool calls on newer DSH hosts, shows the saved progress in main chat, and adds a four-page tour for new and returning users.

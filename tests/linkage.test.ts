@@ -65,7 +65,7 @@ test('related topics follow the scope: off, the same workspace, or learned; priv
   } finally { store.close() }
 })
 
-test('after a topic switch the Worker gets the recent main chat and related news; on the same topic it does not', { timeout: 30000 }, async () => {
+test('switches carry no transcript, news or constraints, even for a manual link', { timeout: 30000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-link-brief-'))
   const app = await harness(root)
   try {
@@ -76,20 +76,18 @@ test('after a topic switch the Worker gets the recent main chat and related news
     app.model.behavior = async function* () { yield* textResponse('论文方法已更新') }
     await ask(app.gateway, '论文那个')
     const switched = briefing(app.model.requests.at(-1))
-    assert.match(switched, /主聊天里刚才的对话/)
-    assert.match(switched, /Qwen 用 14B 量化跑通了/)
-    assert.match(switched, /不是用户本轮的指令/)
-    assert.match(switched, new RegExp(`topicId: ${QWEN}`))
+    assert.equal(switched, '')
+    assert.doesNotMatch(JSON.stringify(app.model.requests.at(-1)?.messages), /Qwen 用 14B/)
     const before = links(app.model.requests.at(-1)).length
     // Same topic, nothing new elsewhere: no reference is added at all.
     await ask(app.gateway, '继续')
     assert.equal(links(app.model.requests.at(-1)).length, before)
-    // A related topic's rule is re-pinned even when nothing else changed.
+    // A related topic's rule remains local.
     store.setConstraints(QWEN, '只在本地跑模型')
     await ask(app.gateway, '继续')
     const pinned = briefing(app.model.requests.at(-1))
     assert.doesNotMatch(pinned, /主聊天里刚才的对话/)
-    assert.match(pinned, /约束（必须遵守）：只在本地跑模型/)
+    assert.doesNotMatch(pinned, /只在本地跑模型/)
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
 })
 
@@ -115,7 +113,7 @@ test('a topic marked not to share stays out of briefings, recent chat and lookup
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
 })
 
-test('constraints reach related topics verbatim; reading a topic gives its dated digest and teaches the link', { timeout: 30000 }, async () => {
+test('a tool cannot expand a link into another topic’s digest, state or constraints', { timeout: 30000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-link-tools-'))
   const app = await harness(root)
   try {
@@ -137,17 +135,14 @@ test('constraints reach related topics verbatim; reading a topic gives its dated
       yield* textResponse('好')
     }
     await ask(app.gateway, '论文那个')
-    const first = app.model.requests.find(r => briefing(r).includes('预算数字只用于采购'))
-    assert.ok(first, 'the related topic’s constraint is in the briefing')
-    assert.match(briefing(first), /约束（必须遵守）：预算数字只用于采购/)
-    assert.match(briefing(first), /压缩摘要（截至 /)
-    assert.match(read ?? '', /早期：选型对比了 7B 与 14B/)
-    assert.match(read ?? '', /预算定为 8000 元/)
-    assert.ok((store.links(THESIS).find(l => l.manual === 1)?.weight ?? 0) > 0)
+    assert.equal(briefing(app.model.requests.at(-1)), '')
+    assert.match(read ?? '', /referenceOnly/)
+    assert.doesNotMatch(read ?? '', /8000|7B|预算数字只用于采购/)
+    assert.equal(store.links(THESIS).find(l => l.manual === 1)?.weight, 0)
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
 })
 
-test('a Worker can search a related topic’s history but not its own copies of other topics', { timeout: 30000 }, async () => {
+test('topicId on a search cannot open unrequested history even on a manual link', { timeout: 30000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-link-search-'))
   const app = await harness(root)
   try {
@@ -165,11 +160,12 @@ test('a Worker can search a related topic’s history but not its own copies of 
     await ask(app.gateway, '论文那个')
     const [own, related] = (result ?? '').split('\n')
     assert.doesNotMatch(own, /rocm_marker 配置完成/)
-    assert.match(related, /rocm_marker 配置完成/)
+    assert.match(related, /referenceOnly/)
+    assert.doesNotMatch(related, /rocm_marker 配置完成/)
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
 })
 
-test('naming topics together teaches a link, switching between them does not; nothing is learned when linking is off', { timeout: 30000 }, async () => {
+test('switching and naming topics together never create permanent links', { timeout: 30000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-link-learn-'))
   const app = await harness(root)
   try {
@@ -182,7 +178,7 @@ test('naming topics together teaches a link, switching between them does not; no
     await ask(app.gateway, '论文那个')
     assert.equal(store.links(QWEN)[0]?.weight ?? 0, 0)
     await ask(app.gateway, '这个跟 Qwen 结合一下')
-    assert.ok((store.links(QWEN)[0]?.weight ?? 0) > 0)
+    assert.deepEqual(store.links(QWEN), [])
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
   const offRoot = await mkdtemp(join(tmpdir(), 'theone-link-off-'))
   const off = await harness(offRoot, undefined, { theoneConfig: { linkScope: 'off' } })
@@ -249,7 +245,7 @@ test('the topic directory shows links with reasons and saves the user’s correc
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
 })
 
-test('a number another topic mentioned brings its words into the briefing, even unlinked; a private topic stays out', { timeout: 30000 }, async () => {
+test('coincidental numbers do not cause cross-topic recall', { timeout: 30000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-recall-'))
   const app = await harness(root)
   try {
@@ -260,27 +256,27 @@ test('a number another topic mentioned brings its words into the briefing, even 
     assert.equal(store.links('ctx_thesis').length, 0, 'the two topics are not linked')
     await ask(app.gateway, '论文里要不要写 2048 这个设置')
     const briefing = briefingOf(app.model.requests.at(-1)!)
-    assert.match(briefing, /本轮消息提到的「2048」出现在【Qwen \/ RX 9070 XT】/)
-    assert.match(briefing, /那边说过：Qwen 显卡这边 batch 定成 2048 了/)
-    // Marked private, the GPU topic is never brought in (the topic's history still holds the earlier briefing).
-    const recalls = (request: GenerateOptions) => briefingOf(request).split('2048」出现在').length - 1
-    const before = recalls(app.model.requests.at(-1)!)
+    assert.equal(briefing, '')
+    assert.doesNotMatch(JSON.stringify(app.model.requests.at(-1)!.messages), /显卡这边 batch/)
     store.setPrivate('ctx_qwen_9070xt', true)
     await ask(app.gateway, '论文里 2048 那段再改改')
-    assert.equal(recalls(app.model.requests.at(-1)!), before)
+    assert.equal(briefingOf(app.model.requests.at(-1)!), '')
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
 })
 
-test('a topic can search every topic that shares with it, not only linked ones; private topics stay out', { timeout: 30000 }, async () => {
+test('an everywhere lookup is limited to this input, never a catalog-wide text search', { timeout: 30000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-search-everywhere-'))
   const app = await harness(root)
   try {
     await ask(app.gateway, 'Qwen 显卡这边 batch 定成 2048 了')
-    const theone = app.ctx.theone as unknown as { searchEverywhere(reader: string, worker: unknown, query: string, limit: number, signal: AbortSignal): Promise<{ topics: { topicId: string; excerpts: { text: string }[] }[] }> }
-    const found = await theone.searchEverywhere('ctx_thesis', app.gateway, '2048', 3, new AbortController().signal)
-    assert.equal(found.topics[0]?.topicId, 'ctx_qwen_9070xt')
-    assert.ok(found.topics[0].excerpts.some(excerpt => excerpt.text.includes('2048')))
-    app.ctx.theone.store.setPrivate('ctx_qwen_9070xt', true)
-    assert.deepEqual((await theone.searchEverywhere('ctx_thesis', app.gateway, '2048', 3, new AbortController().signal)).topics, [])
+    let result = '', step = 0
+    app.model.behavior = async function* (options) {
+      if (!step++) { yield* toolCall('theone_search_history', { query: '2048', everywhere: true }); return }
+      result = JSON.stringify(options.messages.at(-1))
+      yield* textResponse('好')
+    }
+    await ask(app.gateway, '论文的实验进度')
+    assert.match(result, /referenceOnly/)
+    assert.doesNotMatch(result, /显卡这边 batch|ctx_qwen_9070xt/)
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
 })

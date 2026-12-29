@@ -9,7 +9,7 @@ export interface LocalizedText { zh?: string; en?: string }
 /** One notice as the client shows it. */
 export interface Notice {
   id: string
-  /** `important` opens a dialog once; `info` shows a strip under the main chat input. */
+  /** Severity for the notices list in settings. Neither level interrupts chat. */
   level: 'info' | 'important'
   title: LocalizedText
   body: LocalizedText
@@ -68,7 +68,7 @@ export function applicableNotices(file: unknown, version: string, now = Date.now
   return result
 }
 
-/** Reads the notice file at most every half hour, so a new notice shows the same session; a failure simply means no notices. */
+/** Reads on demand, at most once every half hour. A failure simply means no notices. */
 export class NoticeBoard {
   private cache?: { at: number; file?: unknown }
   private pending?: Promise<void>

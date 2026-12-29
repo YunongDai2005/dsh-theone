@@ -64,7 +64,7 @@ test('correction retracts already learned cards, facts, state and links and surv
     let store = app.ctx.theone.store
     assert.ok(store.names(A).get(A)?.includes(poison), 'correct routes learn on the first completed turn')
     assert.equal(store.facts(A)[0]?.value, '800')
-    assert.ok(store.links(A).some(link => link.weight > 0))
+    assert.deepEqual(store.links(A), [], 'co-occurrence does not teach a cross-topic link')
     await correction(app, sent.input.id, B)
     const clean = () => {
       assert.ok(!JSON.stringify(store.contexts().find(topic => topic.id === A)).includes(poison), 'descriptor must be rebuilt')
@@ -288,7 +288,7 @@ test('a catalog refresh cannot re-extract excluded turns or keep their keywords'
   model.behavior = async function* (options) {
     if (options.system === CATALOG_PROMPT) {
       const payload = JSON.parse(options.messages[0].content.filter(block => block.type === 'text').map(block => block.text).join(''))
-      if (payload.ownedContextId === A) inputs.push(JSON.stringify(payload.turns))
+      inputs.push(JSON.stringify(payload.turns))
       const dirty = JSON.stringify(payload.turns).includes(poison)
       yield* textResponse(JSON.stringify({ topics: [{ contextId: payload.ownedContextId, title: 'Qwen', summary: dirty ? poison : 'clean summary',
         entities: [], keywords: [dirty ? poison : 'clean-keyword'], lastState: 'in progress', turns: payload.turns.map((turn: { seq: number }) => turn.seq),
@@ -301,15 +301,15 @@ test('a catalog refresh cannot re-extract excluded turns or keep their keywords'
   try {
     const sent = await ask(app.gateway, `Qwen ${poison}`)
     await catalog.refresh()
-    assert.ok(store.contexts().find(topic => topic.id === A)!.keywords.includes(poison))
+    assert.deepEqual(inputs, [])
+    assert.ok(!store.contexts().find(topic => topic.id === A)!.keywords.includes(poison))
     await correction(app, sent.input.id, B)
     assert.ok(!store.contexts().find(topic => topic.id === A)!.keywords.includes(poison))
     inputs.length = 0
     await ask(app.gateway, 'Qwen clean settings')
     await catalog.refresh()
-    assert.ok(inputs.length)
-    assert.ok(inputs.every(input => !input.includes(poison)))
-    assert.deepEqual(store.contexts().find(topic => topic.id === A)!.keywords, ['clean-keyword'])
+    assert.deepEqual(inputs, [])
+    assert.ok(!store.contexts().find(topic => topic.id === A)!.keywords.includes(poison))
   } finally { await catalog.close(); await app.close(); await rm(root, { recursive: true, force: true }) }
 })
 
@@ -347,7 +347,7 @@ test('a corrected CREATE retracts its inferred title, keywords and workspace mem
     store.seed([{ id: B, title: B, summary: '', entities: [], keywords: [], lastState: '' }])
     store.moveTopic(B, { title: 'Existing workspace' })
     const created = store.plan('new-bad', 'g', 'k', { action: 'CREATE', title: poison, relatedIds: [B], reason: 'fixture' }).decision.contextId!
-    assert.ok(store.groups().some(group => group.contextIds.includes(created)))
+    assert.ok(!store.groups().some(group => group.contextIds.includes(created)))
     store.correctRoute('new-bad', B)
     assert.ok(!JSON.stringify(store.contexts().find(topic => topic.id === created)).includes(poison))
     assert.ok(!store.groups().some(group => group.contextIds.includes(created)))
@@ -401,6 +401,7 @@ test('a link-only contribution is revoked through merge and unmerge', () => {
 test('a later topic cannot retain memory copied from an excluded route through its briefing', { timeout: 30000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-learning-derived-'))
   const model = new FixtureModel()
+  const poison = '81439'
   let routes = 0
   model.behavior = async function* (options) {
     if (options.system?.startsWith(ROUTING_PROMPT)) {
@@ -417,9 +418,9 @@ test('a later topic cannot retain memory copied from an excluded route through i
   }
   const app = await harness(root, model, { routerMode: 'llm', theoneConfig: { topicCards: true } })
   try {
-    const bad = await ask(app.gateway, `Qwen ${poison}`)
+    const bad = await ask(app.gateway, `Qwen 预算是 ${poison}`)
     await app.ctx.theone.extracting
-    await ask(app.gateway, '论文需要参考 Qwen 那边的结论')
+    await ask(app.gateway, '论文需要参考 Qwen 那边的预算')
     assert.ok(app.ctx.theone.store.stateUpdates(B).some(item => String(item.state).includes(poison)))
     await correction(app, bad.input.id, B)
     assert.ok(!app.ctx.theone.store.stateUpdates(B).some(item => String(item.state).includes(poison)))

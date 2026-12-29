@@ -95,7 +95,7 @@ test('caller cancellation does not mark the model unavailable',async()=>{
  assert.equal(model.state.calls,4)
 })
 
-test('rebuilt Gateway recovers recent DSH references without copying chat into the routing database',async()=>{
+test('rebuilt Gateway retains focus without copying the previous turn to classification',async()=>{
  const root=await mkdtemp(join(tmpdir(),'theone-router-recovery-'))
  const payloads:ReturnType<typeof routingPayload>[]=[]
  const model=new FixtureModel()
@@ -109,8 +109,9 @@ test('rebuilt Gateway recovers recent DSH references without copying chat into t
   assert.deepEqual(app.ctx.theone.store.recentGatewayIds('test-gateway',app.gateway.id),[old])
   const result=await ask(app.gateway,'检查一下 Qwen 的配置结果')
   assert.equal(result.end?.data.reason.kind,'completed')
-  assert.ok(payloads.at(-1)!.recent?.some(message=>message.role==='user' && message.text==='Qwen 需要检查 ROCm 配置'))
-  assert.ok(payloads.at(-1)!.recent?.some(message=>message.role==='assistant' && message.text.includes('ctx_qwen_9070xt')))
+  assert.deepEqual(payloads.at(-1)!.recent, [])
+  assert.equal(payloads.at(-1)!.currentId, 'ctx_qwen_9070xt')
+  assert.doesNotMatch(JSON.stringify(payloads.at(-1)), /Qwen 需要检查 ROCm 配置/)
   assert.equal(app.ctx.theone.store.route(result.input.id)?.decision.action,'KEEP')
  }finally{
   await app.close()
@@ -199,9 +200,11 @@ test('a new topic names only an offered project folder; running work and folders
  assert.equal(validateRoutingDecision({...decision,projectId:'p1'},{...input,projects}).projectId,undefined)
  const plain=routingPayload(input)
  assert.ok(!('projects' in plain) && !('running' in plain))
- const full=routingPayload({...input,projects,running:{topicId:'topic',request:'整理表格',progress:'x'.repeat(2000)}})
+ assert.equal(routingPayload({...input,projects}).projects, undefined)
+ const full=routingPayload({...input,text:'invoice-app 整理表格',projects,running:{topicId:'topic',request:'整理表格',progress:'x'.repeat(2000)}})
  assert.deepEqual(full.projects,projects)
- assert.equal(full.running?.progress.length,600)
+ assert.equal(full.running?.progress, '')
+ assert.equal(full.running?.request, '整理表格')
  // A running topic that is not among the candidates is left out rather than trusted.
  assert.ok(!('running' in routingPayload({...input,running:{topicId:'missing',request:'',progress:''}})))
 })
@@ -221,11 +224,12 @@ test('a request too large for the classifier is cut down, keeping the current to
  const payload = routingPayload({ text: '你好', contexts, currentId: 'ctx_15', recent })
  assert.ok(JSON.stringify(payload).length <= 24000)
  assert.equal(payload.currentId, 'ctx_15')
- assert.ok(payload.recent!.length < 12 || payload.recent!.some(message => message.role === 'assistant' && message.text.length < 700), 'replies are shortened first')
+ assert.deepEqual(payload.recent, [])
+ assert.doesNotMatch(JSON.stringify(payload), /摘要|摘摘|实体|状状|答答|问问/)
  // Far too many candidates: the current topic stays, the last-ranked ones go.
- const many = routingPayload({ text: '你好', contexts: Array.from({ length: 60 }, (_, i) => topic(i)), currentId: 'ctx_59', recent })
- assert.ok(many.contexts.some(context => context.id === 'ctx_59') && many.contexts.some(context => context.id === 'ctx_0'))
- assert.ok(many.contexts.length < 60)
+ const many = routingPayload({ text: '你好', contexts: Array.from({ length: 600 }, (_, i) => topic(i)), currentId: 'ctx_599', recent })
+ assert.ok(many.contexts.some(context => context.id === 'ctx_599') && many.contexts.some(context => context.id === 'ctx_0'))
+ assert.ok(many.contexts.length < 600)
  assert.throws(() => routingPayload({ text: '   ', contexts, recent }), RouterFailure)
 })
 
@@ -233,26 +237,31 @@ test('a request too large for the classifier is cut down, keeping the current to
 test('routing puts stable catalog fields first, paired states next, and the message last', () => {
  const contexts = [{ ...catalog[0], activity: '刚刚', status: 'done' as const, project: 'paper' },
   { ...catalog[1], lastState: '' }]
- const payload = routingPayload({ ...input, contexts, projects: [{ id: 'p', name: 'paper' }], historyIncomplete: true,
-  corrections: [{ text: '购物', rightId: 'other' }], facts: [{ id: 'f', topic: '购物', label: '预算', kind: 'fact', value: '300' }],
+ const payload = routingPayload({ ...input, text: 'paper 购物', contexts, projects: [{ id: 'p', name: 'paper' }], historyIncomplete: true,
+  corrections: [{ text: 'paper 购物', rightId: 'other' }], facts: [{ id: 'f', topic: '购物', label: '预算', kind: 'fact', value: '300' }],
   recent: [{ role: 'user', text: '之前的问题' }], running: { topicId: 'topic', request: '写论文', progress: '在写' }, recheck: { previous: 'CREATE' } })
  assert.deepEqual(Object.keys(payload), ['contexts', 'states', 'projects', 'historyIncomplete', 'corrections', 'symbols', 'recent', 'running', 'recheck', 'currentId', 'text'])
- assert.deepEqual(payload.contexts[0], { id: 'topic', title: '研究', summary: '研究工作', entities: ['研究'], keywords: [], project: 'paper' })
- assert.deepEqual(payload.states, [{ id: 'topic', lastState: '进行中', activity: '刚刚', status: 'done' }])
+ assert.deepEqual(payload.contexts[0], { id: 'topic', title: '研究', summary: '', entities: [], keywords: [], project: 'paper' })
+ assert.deepEqual(payload.states, [{ id: 'topic', activity: '刚刚', status: 'done' }])
+ assert.doesNotMatch(JSON.stringify(payload), /研究工作|之前的问题|进行中|写论文|在写|300/)
+ assert.equal(payload.symbols?.[0]?.value, '')
+ assert.equal(payload.corrections?.[0].rightId, 'other')
+ assert.equal(routingPayload({ ...input, contexts, text: 'paper 购物',
+  corrections: [{ text: '购物', rightId: 'other' }] }).corrections, undefined, 'the newly named project takes priority over a partial example')
  assert.equal('states' in routingPayload({ text: 'x', contexts: [{ ...catalog[0], lastState: '' }] }), false)
 })
 
 test('catalog order stabilizes output only after ranked candidates have been trimmed', () => {
- const contexts = [catalog[1], catalog[0]]
+ const contexts = [catalog[1], catalog[0]].map(item => ({ ...item, activity: '刚刚' }))
  assert.deepEqual(routingPayload({ ...input, contexts }).contexts.map(c => c.id), ['other', 'topic'])
  const ordered = routingPayload({ ...input, contexts, currentId: 'other', catalogOrder: ['topic', 'other'] })
  assert.deepEqual(ordered.contexts.map(c => c.id), ['topic', 'other'])
  assert.deepEqual(ordered.states?.map(c => c.id), ['topic', 'other'])
- const many = Array.from({ length: 80 }, (_, i) => ({ id: `rank-${i}`, title: `Topic ${i}`, summary: 's'.repeat(600),
-  entities: Array(24).fill('entity'), keywords: Array(24).fill('keyword'), lastState: 'state'.repeat(80) }))
+ const many = Array.from({ length: 800 }, (_, i) => ({ id: `rank-${i}`, title: `Topic ${i}`, summary: 's'.repeat(600),
+  entities: Array(24).fill('entity'), keywords: Array(24).fill('keyword'), lastState: 'state'.repeat(80), activity: 'recent' }))
  const original = routingPayload({ text: 'which topic', contexts: many })
  const sorted = routingPayload({ text: 'which topic', contexts: many, catalogOrder: many.map(c => c.id).reverse() })
- assert.ok(sorted.contexts.length < 80)
+ assert.ok(sorted.contexts.length < 800)
  assert.deepEqual(new Set(sorted.contexts.map(c => c.id)), new Set(original.contexts.map(c => c.id)), 'catalog order never promotes a low-ranked candidate into the budget')
  assert.deepEqual(sorted.contexts.map(c => c.id), original.contexts.map(c => c.id).reverse())
  assert.deepEqual(sorted.states?.map(c => c.id), sorted.contexts.map(c => c.id))

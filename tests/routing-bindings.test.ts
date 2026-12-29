@@ -567,3 +567,24 @@ test('an invalidated temporary return cannot force a route or contaminate new mo
     assert.equal(store.learningJournal.valid(sources), true)
   } finally { await app.dispose() }
 })
+
+test('a bound reply may lend a date from that exact revision to a new deliverable', async () => {
+  const app = await setup()
+  try {
+    const first = await ask(app.gateway, 'Qwen 项目日期为 2028-07-15，预算 13779 元')
+    const reply = first.events.findLast(e => e.type === 'assistant/message')!
+    await ask(app.gateway, 'Qwen 备用日期为 2028-10-31')
+    app.model.requests.length = 0
+    const result = await send(app, { replyTo: app.gateway.id + ':' + reply.seq }, '用这个日期写一份通知')
+    assert.equal(result.route?.decision.action, 'CREATE')
+    assert.notEqual(result.route?.decision.contextId, A)
+    assert.equal(result.receipt?.binding?.topicId, A)
+    assert.equal(routingCalls(app).length, 0)
+    const messages = JSON.stringify(app.model.requests.at(-1)?.messages)
+    assert.match(messages, /2028-07-15/)
+    assert.doesNotMatch(messages, /13779|2028-10-31|Qwen/)
+    app.ctx.theone.store.setPrivate(A, true)
+    await send(app, { replyTo: app.gateway.id + ':' + reply.seq }, '用这个日期写一份邀请函')
+    assert.doesNotMatch(JSON.stringify(app.model.requests.at(-1)?.messages), /13779|2028-|Qwen|theone-links/)
+  } finally { await app.dispose() }
+})

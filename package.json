@@ -4,7 +4,7 @@
   "private": false,
   "license": "MIT",
   "type": "module",
-  "description": "Conversation routing for DeepSeek Harness (DSH): talk in one chat, and every message is routed to its own topic session, with separate context, remembered progress and topics working in parallel.",
+  "description": "Conversation routing for DeepSeek Harness. Stay in one chat, switch topics freely and reuse specific details on request.",
   "keywords": [
     "deepseek-harness",
     "dsh",
@@ -18,7 +18,6 @@
     "context-engineering",
     "memory",
     "multi-task",
-    "personal-assistant",
     "ai-chat",
     "chat-organizer",
     "conversation-management",

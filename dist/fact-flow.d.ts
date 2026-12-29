@@ -2,17 +2,19 @@ import type { ContextStore } from './store.ts';
 import { type LinkScope } from './linkage.ts';
 import { type EvidenceEvent, type FactCandidate, type FactView } from './facts.ts';
 /** Confirmed facts this message might use, best first, within budget. Ranking only. */
-export declare function factCandidates(store: ContextStore, scope: LinkScope, text: string, recent: string[], currentId?: string): FactCandidate[];
+export declare function factCandidates(store: ContextStore, scope: LinkScope, text: string, _recent: string[], currentId?: string): FactCandidate[];
 export interface FactDelivery {
-    notices: string[];
+    selected: {
+        id: string;
+        version: number;
+    }[];
     facts: string[];
     /** Record what was sent; call only once the briefing carrying these lines is actually sent. */
     commit(): void;
 }
 /**
- * What a topic is told about facts before its Worker answers: changes to facts it used before
- * (also on a plain "go on") and the facts this request imports. Every fact is checked here, against
- * the topic finally chosen and the settings now; nothing is recorded until `commit`.
+ * Only supply explicitly requested versions. A dependency is delivery provenance,
+ * never a subscription to future changes. Recheck it when the turn actually lands.
  */
 export declare function factDelivery(store: ContextStore, scope: LinkScope, contextId: string, imports: string[], inputId?: string): FactDelivery;
 /** The topic's own recorded facts, with ids and versions, for its Worker's descriptor. */

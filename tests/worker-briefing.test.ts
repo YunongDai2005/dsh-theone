@@ -213,3 +213,75 @@ test('turns without a briefing retain handback rules and independent learning pr
   assert.ok(bound.sources.some(source => source.messageId === second.input.id), 'the current source is retained')
   assert.ok(bound.endSeq >= bound.startSeq)
 })
+
+for (const mode of ['shared', 'private', 'unlink', 'workspace', 'off', 'compaction', 'restart'] as const)
+  test(`projected reference delivery, continued work and withdrawal: ${mode}`, { timeout: 30000 }, async t => {
+    const root = await mkdtemp(join(tmpdir(), 'theone-projected-'))
+    const model = new FixtureModel()
+    const linkScope = mode === 'workspace' || mode === 'off' ? mode : 'auto'
+    const open = () => harness(root, model, { theoneConfig: { linkScope } })
+    let app = await open()
+    t.after(async () => { await app.close(); await rm(root, { recursive: true, force: true }) })
+    let reply = 'source visible'
+    model.behavior = async function* () { yield* textResponse(reply) }
+    const askMain = async (text: string) => {
+      const result = await ask(app.gateway, text)
+      assert.equal(result.end?.data.reason.kind, 'completed')
+      return result
+    }
+    await askMain('Qwen 新版发布，日期是 2028-07-14，费用 77149 元，序列号 A-3329。')
+    const store = () => app.ctx.theone.store
+    const worker = () => app.ctx.agents.get(SessionId(store().contexts().find(c => c.id === THESIS)!.workingSessionId))!
+    const request = () => JSON.stringify(model.requests.at(-1)!.messages)
+    const denied = mode === 'workspace' || mode === 'off'
+    reply = denied ? 'missing' : '稿件已写，2028-07-14 见。'
+    const draft = await askMain('论文通知里用刚才的日期写一段。')
+    assert.equal(store().route(draft.input.id)?.decision.contextId, THESIS)
+    assert.doesNotMatch(request(), /77149|A-3329|source visible/)
+    if (denied) {
+      assert.doesNotMatch(request(), /theone-links|2028-07-14/)
+      return
+    }
+    assert.match(request(), /2028-07-14/)
+    assert.match(request(), /theone-links/)
+    if (mode === 'compaction') compact(worker(), 'INTERNAL COMPACTION 2028-07-14')
+    reply = 'Second visible draft'
+    await askMain('继续')
+    assert.doesNotMatch(request(), /theone-links|INTERNAL COMPACTION/)
+    if (mode !== 'compaction') {
+      assert.match(request(), /稿件已写，2028-07-14/)
+      assert.match(request(), /theone-outcome/)
+    }
+    if (mode === 'restart') {
+      await app.close()
+      app = await open()
+    }
+    if (mode === 'private' || mode === 'restart') store().setPrivate(QWEN, true)
+    if (mode === 'unlink') store().setManualLink(QWEN, THESIS, -1)
+    reply = 'after expiry'
+    await askMain('继续')
+    if (mode === 'shared') assert.match(request(), /2028-07-14/)
+    else assert.doesNotMatch(request(), /2028-07-14|INTERNAL COMPACTION|theone-outcome/)
+    if (mode === 'private' || mode === 'unlink' || mode === 'restart') {
+      assert.doesNotMatch(request(), /Second visible draft/)
+      assert.ok(worker().session.snapshotEvents().some(event => event.type === 'user/message' && event.data.source.kind === 'theone-links'),
+        'original records remain unchanged')
+    }
+    await askMain('继续')
+    assert.match(request(), /after expiry/)
+    if (mode !== 'shared') assert.doesNotMatch(request(), /2028-07-14/)
+  })
+
+test('a pre-upgrade unscoped briefing and its generated derivatives are quarantined on resume', async t => {
+  const { app, worker } = await setup(t)
+  await ask(app.gateway, 'Qwen 显卡设置')
+  const w = worker()
+  const appendix = createUserMessage({ source: { kind: 'theone-links', contextId: QWEN, form: 'recall', related: [THESIS] },
+    content: [{ type: 'text', text: 'LEGACY_UNSCOPED_7755' }] })
+  w.session.append('user/message', appendix, { surfaceOp: 'append' })
+  compact(w, 'COMPACTED_LEGACY_7755')
+  const result = await ask(app.gateway, '继续')
+  assert.equal(result.end?.data.reason.kind, 'completed')
+  assert.doesNotMatch(JSON.stringify(app.model.requests.at(-1)?.messages), /7755|theone-links/)
+  assert.ok(w.session.snapshotEvents().some(e => e.type === 'user/message' && e.data.id === appendix.id))
+})

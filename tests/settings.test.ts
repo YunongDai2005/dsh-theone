@@ -4,6 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HostConnectionService } from '@deepseek-ai/dsh-client-connection'
+import { ContextStore } from '../src/store.ts'
 import { FixtureModel, ask, harness, peered } from './harness.ts'
 import type { SettingsSnapshot } from '../src/settings-types.ts'
 
@@ -58,7 +59,7 @@ test('settings expose all public runtime options without credentials, writes or 
   }
 })
 
-test('session visibility defaults to visible, saves live, and survives reload', async () => {
+test('a fresh catalog hides its own sessions by default and remembers an explicit choice to show them', async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-visibility-'))
   let app = await harness(root)
   try {
@@ -66,14 +67,14 @@ test('session visibility defaults to visible, saves live, and survives reload', 
     const handler = peered(connection)
     await new Promise<void>(resolve => setImmediate(resolve))
     const initial = await app.ctx.theone.settingsSnapshot()
-    assert.equal(initial.values.hideTopicSessions, false)
+    assert.equal(initial.values.hideTopicSessions, true)
     app.ctx.theone.store.rememberGateway('test-gateway', 'main-chat')
     const listing = await (await handler.fetch(new Request('http://dsh.internal/api/theone/owned'))).json()
     assert.deepEqual(listing.mainSessionIds, ['main-chat'])
     assert.ok(listing.sessionIds.includes(app.ctx.theone.store.contexts()[0].workingSessionId))
     const owned = async () => (await (await handler.fetch(new Request('http://dsh.internal/api/theone/owned'))).json()).hideTopicSessions
-    assert.equal(await owned(), false)
-    for (const hidden of [true, false, true]) {
+    assert.equal(await owned(), true)
+    for (const hidden of [false, true, false]) {
       const before = await app.ctx.theone.settingsSnapshot()
       const response = await handler.fetch(new Request('http://dsh.internal/api/theone/settings', {
         method: 'PUT', headers: { 'content-type': 'application/json' },
@@ -85,7 +86,7 @@ test('session visibility defaults to visible, saves live, and survives reload', 
     }
     await app.close()
     app = await harness(root)
-    assert.equal((await app.ctx.theone.settingsSnapshot()).values.hideTopicSessions, true)
+    assert.equal((await app.ctx.theone.settingsSnapshot()).values.hideTopicSessions, false)
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
 })
 
@@ -211,4 +212,18 @@ test('pinning the background model tells DSH to re-read main chat\'s model detai
     assert.equal((await put({ ...initial.savedValues, maxResponseChars: 5000, workerProvider: 'fixture', workerModel: 'fixture-b' }, 1)).status, 200)
     assert.equal(updates, 1)
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+test('an existing catalog with no explicit visibility choice keeps its layout', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'theone-existing-layout-'))
+  const store = new ContextStore(join(root, 'contexts.db'))
+  store.rememberGateway('test-gateway', 'already-installed')
+  store.close()
+  try {
+    for (let i = 0; i < 2; i++) {
+      const app = await harness(root)
+      try { assert.equal((await app.ctx.theone.settingsSnapshot()).values.hideTopicSessions, false) }
+      finally { await app.close() }
+    }
+  } finally { await rm(root, { recursive:true, force:true }) }
 })

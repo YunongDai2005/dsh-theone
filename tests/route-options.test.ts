@@ -76,7 +76,7 @@ test('target choices stay in A once per message and mark its work as waiting for
       assert.equal(request.agent, app.gateway)
       assert.equal(request.questions[0].id, 'theone-route')
       assert.equal(request.questions[0].multiSelect, false)
-      assert.deepEqual(labels(request), ['就在「Qwen / RX 9070 XT」里做', '其实是「Video Attention Thesis」的', '新开一个话题'])
+      assert.deepEqual(labels(request), ['Qwen / RX 9070 XT', 'Video Attention Thesis', '单独处理'])
       const service = app.ctx.theone as unknown as { topicStates(): Map<string, { status: string }> }
       assert.equal(service.topicStates().get(A)?.status, 'waiting')
       return select(labels(request)[0])
@@ -119,7 +119,7 @@ for (const mounted of [true, false]) test(`unavailable routing asks once before 
   try {
     app.choose(request => {
       assert.equal(app.edits.length, 0, 'ask before the first effect')
-      assert.match(request.questions[0].question, /暂时无法.*话题|无法.*确认/)
+      assert.match(request.questions[0].question, /这次要改的是「.*」吗？|这次要改哪一份？/)
       return select(labels(request)[0])
     })
     const result = await ask(app.gateway, uncertainRequest)
@@ -315,7 +315,7 @@ for (const outcome of ['rejected', 'cancelled', 'unavailable'] as const) {
       app.approve(outcome)
       await ask(app.gateway, requestText)
       assert.ok(app.approvals.length > 0)
-      assert.equal(app.edits.length, outcome === 'unavailable' ? 2 : 0)
+      assert.equal(app.edits.length, 0)
     } finally { await app.close() }
   })
 }
@@ -353,7 +353,7 @@ test('a message already handed back offers no choices and keeps the approval pat
 })
 
 for (const failure of ['busy', 'deleted'] as const) {
-  test(`target handoff to a ${failure} topic rolls back and continues in A`, { timeout: 30000 }, async () => {
+  test(`target handoff to a ${failure} topic keeps the original history without executing in A`, { timeout: 30000 }, async () => {
     const app = await fixture()
     try {
       if (failure === 'busy') {
@@ -373,7 +373,7 @@ for (const failure of ['busy', 'deleted'] as const) {
       assert.equal(app.ctx.theone.store.current('test-gateway'), A)
       assert.equal(app.ctx.theone.store.topicRun(result.input.id)?.contextId, A)
       assert.equal(app.ctx.theone.store.misroutes(A).length, 0)
-      assert.deepEqual(app.edits, [app.workerId(A), app.workerId(A)])
+      assert.deepEqual(app.edits, [], 'the user chose B')
       assert.equal(app.approvals.length, 0)
     } finally { await app.close() }
   })
@@ -392,7 +392,7 @@ test('target choices filter excluded, missing and repeated alternatives, limitin
         { ...route.decision, alternateIds: [A, 'missing', 'C', B, B, 'D', 'E', 'F'] })
     })
     await ask(app.gateway, requestText)
-    assert.deepEqual(labels(app.prompts[0]), ['就在「Qwen / RX 9070 XT」里做', '其实是「Video Attention Thesis」的', '其实是「D」的', '其实是「E」的', '新开一个话题'])
+    assert.deepEqual(labels(app.prompts[0]), ['Qwen / RX 9070 XT', 'Video Attention Thesis', 'D', 'E', '单独处理'])
   } finally { await app.close() }
 })
 
@@ -538,10 +538,10 @@ test('English target and correction messages use English prompts and description
   try {
     await ask(app.gateway, 'Put the Qwen and thesis progress in notes')
     const question = app.prompts[0].questions[0]
-    assert.equal(question.header, 'Which topic')
-    assert.equal(question.question, 'This message went to "Qwen / RX 9070 XT", but it may be about "Video Attention Thesis". Where should it be done?')
-    assert.deepEqual(question.options!.map(option => option.label), ['Do it in "Qwen / RX 9070 XT"', 'It\'s about "Video Attention Thesis"', 'Start a new topic'])
-    assert.equal(question.options![0].description, 'Go ahead; no more asking for this message')
+    assert.equal(question.header, 'Choose a target')
+    assert.equal(question.question, 'Which one should I change?')
+    assert.deepEqual(question.options!.map(option => option.label), ['Qwen / RX 9070 XT', 'Video Attention Thesis', 'Handle separately'])
+    assert.equal(question.options![0].description, 'Use this target for this operation')
   } finally { await app.close() }
   const correction = await fixture({ editing: false, llm: true })
   try {
@@ -636,5 +636,22 @@ test('target choices still work when only userQuestions is installed', { timeout
     assert.equal(app.prompts.length, 1)
     assert.equal(app.approvals.length, 0)
     assert.deepEqual(app.edits, [app.workerId(B), app.workerId(B)])
+  } finally { await app.close() }
+})
+
+test('a spoken correction after actual edits stays read-only even when the next model repeats the edit', { timeout: 30000 }, async () => {
+  const app = await fixture()
+  try {
+    const initial = await ask(app.gateway, 'Qwen 的笔记整理一下')
+    assert.equal(app.edits.length, 2)
+    const fixed = await ask(app.gateway, '我说的是 Thesis')
+    const decision = app.ctx.theone.store.route(fixed.input.id)!.decision
+    assert.equal(decision.correctionOf, initial.input.id)
+    assert.equal(decision.contextId, B)
+    assert.ok(fixed.output.startsWith(`answer:${B}`))
+    assert.match(fixed.output, /修改 notes\.md[\s\S]*没有自动撤销/)
+    assert.equal(app.edits.length, 2)
+    assert.match(JSON.stringify(app.model.requests.at(-1)?.messages), /不要重复执行/)
+    assert.equal(app.prompts.length, 0)
   } finally { await app.close() }
 })

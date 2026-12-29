@@ -42,10 +42,10 @@ test('a new topic about one of the user\'s projects works in that project\'s fol
     const invoicePath = await realpath(join(root, 'invoice-app'))
     const invoice = registry.list().find(workspace => registry.environments.mainDirectory(workspace.defaultEnvironmentId) === invoicePath)!
 
-    await ask(app.gateway, '给发票那个项目加一个 PDF 导出')
+    await ask(app.gateway, '给 invoice-app 发票项目加一个 PDF 导出')
     // Only folder names reach the classifier.
     assert.ok(offered.at(-1)!.every(project => Object.keys(project).sort().join(',') === 'id,name'))
-    assert.deepEqual(offered.at(-1)!.map(project => project.name).sort(), ['invoice-app', 'thesis-latex'])
+    assert.deepEqual(offered.at(-1)!.map(project => project.name).sort(), ['invoice-app'])
     const store = app.ctx.theone.store
     const topic = store.contexts().find(context => context.title === '发票 PDF 导出')!
     assert.equal(store.origin(topic.id)?.cwd, invoicePath)
@@ -118,7 +118,7 @@ test('each topic knows its project, routing sees it, and a topic the user marked
     await app.ctx.plugin(StorageDomain, { backend: 'json' })
     await app.ctx.plugin(WorkspaceRegistry)
     await mkdir(join(root, 'invoice-app')); await app.ctx.workspaceRegistry.create(join(root, 'invoice-app'))
-    await ask(app.gateway, '给发票那个项目加一个 PDF 导出')
+    await ask(app.gateway, '给 invoice-app 发票项目加一个 PDF 导出')
     await ask(app.gateway, '今晚吃什么')
     const service = app.ctx.theone as unknown as {
       topicStates(): Map<string, { status: string; project?: { name: string; path: string } }>
@@ -131,7 +131,7 @@ test('each topic knows its project, routing sees it, and a topic the user marked
     assert.equal(service.topicStates().get(dinner.id)?.project, undefined)
     // The classifier sees the project by name (never its path), only where there is one.
     const offered = seen.at(-1)!
-    assert.equal(offered.find(context => context.id === invoice.id)?.project, 'invoice-app')
+    assert.equal(offered.find(context => context.id === invoice.id)?.project, undefined, 'unmentioned directory is local only')
     assert.equal(offered.find(context => context.id === dinner.id)?.project, undefined)
 
     await service.editTopics({ action: 'status', id: invoice.id, done: true })

@@ -7,8 +7,8 @@ export declare function redactRoutingText(text: string): string;
 export declare function referencesHistory(text: string): boolean;
 /**
  * TheOne does not ask the user where a message belongs. An unclear decision settles on the topic the
- * classifier leaned to (the current one when it is among the candidates), with the other candidates
- * along as reference; with no candidate it stays in the current topic, or starts a new one. Only a
+ * classifier leaned to (the current one when it is among the candidates), keeping the other candidates
+ * only for correction; with no candidate it stays in the current topic, or starts a new one. Only a
  * missing model and an unclear "wrong topic" (a correction the user started) still ask.
  */
 export declare function settleUnclear(decision: Decision, text: string, contexts: readonly ContextDescriptor[], currentId?: string): Decision;
@@ -22,6 +22,11 @@ export declare function resumesWork(text: string): boolean;
  * follows the phrase (often the right topic, e.g. "分错了，是论文的"), or undefined.
  */
 export declare function spokenCorrection(text: string): string | undefined;
+export declare function directCorrection(text: string, previous: {
+    id: string;
+    text: string;
+    contextId: string;
+}, contexts: ContextDescriptor[]): Decision | undefined;
 /** Search terms in the order they appear: dense-script runs of 2–8 characters, and words starting with a letter. */
 export declare const SEARCH_TERM: RegExp;
 /** A few distinctive terms of a message, used to teach a topic what belongs to it. */

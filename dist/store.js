@@ -806,7 +806,7 @@ let ContextStore = (() => {
             else
                 this.db.prepare('DELETE FROM catalog_exclusions WHERE kind = ? AND value = ?').run(kind, value);
         }
-        /** An earlier chat of the user's was catalogued: TheOne's own sessions are indexed without asking. */
+        /** Whether a non-plugin session was imported. This does not imply ongoing consent. */
         hasIndexedHistory() {
             return !!this.db.prepare(`SELECT 1 FROM history_index WHERE status = 'ready'
       AND session_id NOT IN (SELECT gateway_id FROM pinned_gateways UNION SELECT working_session_id FROM contexts) LIMIT 1`).get();
@@ -1172,28 +1172,9 @@ let ContextStore = (() => {
                 const working = this.db.prepare('SELECT working_session_id FROM contexts WHERE id = ?').get(context.id);
                 this.db.prepare('INSERT OR IGNORE INTO context_origins VALUES (?, ?, ?)').run(context.id, String(working?.working_session_id), proposed.folder);
             }
-            const group = this.groupForNew(proposed);
-            if (group)
-                this.withLearning([this.learningJournal.source(messageId, context.id)], () => this.assignGroup(context.id, group));
+            // A project is a working location, a reference lasts for one input. Neither grants
+            // ongoing membership in a sharing group. Explicit moves and catalog groups are separate.
             return { ...proposed, contextId: context.id };
-        }
-        /**
-         * The topic workspace a new topic joins by itself, so the user need not file it: that of a topic it
-         * draws on, else the one most topics in its project folder are in. Only a placement; the user can
-         * move it, and nothing is merged.
-         */
-        groupForNew(proposed) {
-            const groupOf = (id) => this.db.prepare('SELECT group_id FROM topic_group_members WHERE context_id = ?').get(id)?.group_id;
-            for (const id of proposed.relatedIds ?? []) {
-                const group = groupOf(id);
-                if (group)
-                    return String(group);
-            }
-            if (!proposed.folder)
-                return undefined;
-            const row = this.db.prepare(`SELECT m.group_id, COUNT(*) AS n FROM context_origins o JOIN topic_group_members m ON m.context_id = o.context_id
-      WHERE o.cwd = ? GROUP BY m.group_id ORDER BY n DESC, m.group_id LIMIT 1`).get(proposed.folder);
-            return row ? String(row.group_id) : undefined;
         }
         /**
          * Give a message being answered to another topic (its first topic handed it back), and make that
@@ -1310,7 +1291,7 @@ let ContextStore = (() => {
             }));
         }
         /** Record that a message belonged to another topic; later routing learns from it. */
-        correctRoute(messageId, contextId, now = Date.now()) {
+        correctRoute(messageId, contextId, now = Date.now(), scope = 'future') {
             if (!this.route(messageId))
                 throw new Error('Unknown route');
             if (!this.contexts().some(context => context.id === contextId))
@@ -1319,6 +1300,11 @@ let ContextStore = (() => {
                 this.db.prepare(`INSERT INTO route_details(message_id, excerpt, corrected_to, corrected_at) VALUES (?, '', ?, ?)
       ON CONFLICT(message_id) DO UPDATE SET corrected_to = excluded.corrected_to, corrected_at = excluded.corrected_at`).run(messageId, contextId, now);
                 this.reassignLearning(messageId, contextId);
+                const flag = `turn-correction:${messageId}`;
+                if (scope === 'turn')
+                    this.db.prepare('INSERT OR IGNORE INTO plugin_flags VALUES (?, ?)').run(flag, now);
+                else
+                    this.db.prepare('DELETE FROM plugin_flags WHERE name = ?').run(flag);
             });
         }
         /**
@@ -1365,7 +1351,9 @@ let ContextStore = (() => {
             const known = new Set(this.contexts().map(context => context.id));
             return this.db.prepare(`SELECT d.excerpt, d.corrected_to, r.decision FROM route_details d
       JOIN routing_events r ON r.message_id = d.message_id JOIN gateway_sessions gs ON gs.gateway_id = r.gateway_id
-      WHERE gs.gateway_key = ? AND d.corrected_to IS NOT NULL AND d.excerpt != '' ORDER BY d.corrected_at DESC LIMIT ?`).all(gatewayKey, limit * 2)
+      WHERE gs.gateway_key = ? AND d.corrected_to IS NOT NULL AND d.excerpt != ''
+        AND NOT EXISTS (SELECT 1 FROM plugin_flags WHERE name = 'turn-correction:' || d.message_id)
+      ORDER BY d.corrected_at DESC LIMIT ?`).all(gatewayKey, limit * 2)
                 .flatMap(row => {
                 const wrongId = JSON.parse(String(row.decision)).contextId;
                 const rightId = String(row.corrected_to);
@@ -2000,6 +1988,7 @@ let ContextStore = (() => {
             this.db.exec('SAVEPOINT store_write');
             try {
                 this.db.prepare('UPDATE route_details SET corrected_to = NULL, corrected_at = NULL WHERE message_id = ?').run(messageId);
+                this.db.prepare('DELETE FROM plugin_flags WHERE name = ?').run(`turn-correction:${messageId}`);
                 const journalled = this.learningJournal.audit().some(event => event.kind === 'learnTerms' && event.sources.some(source => source.messageId === messageId));
                 if (!journalled)
                     for (const taught of this.db.prepare('SELECT context_id, term, delta FROM correction_terms WHERE message_id = ?').all(messageId))

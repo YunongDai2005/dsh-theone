@@ -47,7 +47,7 @@ export interface Decision {
     aside?: boolean;
     /** Other topics this request also draws on; the routed topic does the work. */
     relatedIds?: string[];
-    /** Topics the message may have meant instead (an unclear pick, or a first pick the second look changed): reference only, never learned as related. */
+    /** Topics the message may have meant instead (an unclear pick, or a first pick the second look changed): for correction only, never sources of reference material. */
     alternateIds?: string[];
     /** Classifier unavailable and rules uncertain: confirm the target before any change. Internal only. */
     needsTargetConfirmation?: boolean;

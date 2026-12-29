@@ -23,8 +23,8 @@ export function referencesHistory(text) {
 }
 /**
  * TheOne does not ask the user where a message belongs. An unclear decision settles on the topic the
- * classifier leaned to (the current one when it is among the candidates), with the other candidates
- * along as reference; with no candidate it stays in the current topic, or starts a new one. Only a
+ * classifier leaned to (the current one when it is among the candidates), keeping the other candidates
+ * only for correction; with no candidate it stays in the current topic, or starts a new one. Only a
  * missing model and an unclear "wrong topic" (a correction the user started) still ask.
  */
 export function settleUnclear(decision, text, contexts, currentId) {
@@ -43,14 +43,14 @@ export function newIndependentTopic(text, contexts, reason) {
     const base = redactRoutingText(text).trim().replace(/\s+/g, ' ').slice(0, 80) || 'New topic';
     let title = base;
     // A question can be new even if its text happens to equal a directory title.
-    for (let index = 2; contexts.some(context => context.title.toLowerCase() === title.toLowerCase()); index++)
+    for (let index = 2; contexts.some(context => context.title.trim().toLowerCase() === title.toLowerCase()); index++)
         title = `${base.slice(0, 68)} (${index})`;
     return { action: 'CREATE', title, reason, historyIndependent: true };
 }
 /** Short text may use a fast route only after checking server-owned pending and foreground state. */
 export function continuesCurrent(text) {
     const input = text.trim();
-    return input.length <= 16 && /^(?:继续(?:说|写|做)?|接着(?:说|写|做|来)?|然后呢?|还有呢|好的?|好吧|可以|行|嗯+|对的?|是的|没问题|收到|谢谢|多谢|辛苦了|为什么|为啥|怎么说|详细(?:点|些|一点|说说)|展开(?:说说|讲讲)?|再详细(?:点|些|一点)?|ok(?:ay)?|yes|thanks?|thank you|go on|continue|why|more)[\s!！。.,，?？~～…]*$/i.test(input);
+    return input.length <= 22 && /^(?:(?:再)?(?:口语化?|正式|简短|简洁|具体|自然|温柔|直接|短|长|清楚)(?:点|些|一点|一些)|(?:make it )?(?:shorter|longer|more casual|more formal)|继续(?:说|写|做)?|接着(?:说|写|做|来)?|然后呢?|还有呢|好的?|好吧|可以|行|嗯+|对的?|是的|没问题|收到|谢谢|多谢|辛苦了|为什么|为啥|怎么说|详细(?:点|些|一点|说说)|展开(?:说说|讲讲)?|再详细(?:点|些|一点)?|ok(?:ay)?|yes|thanks?|thank you|go on|continue|why|more)[\s!！。.,，?？~～…]*$/i.test(input);
 }
 /** Resume work after an aside; questions about the aside (why/more) are intentionally excluded. */
 export function resumesWork(text) {
@@ -63,6 +63,28 @@ export function resumesWork(text) {
 export function spokenCorrection(text) {
     const match = /^\s*(?:不对[，,。！!\s]*)?(?:你)?(?:分错(?:话题)?了?|放错(?:话题|地方)了?|不是(?:这个|这件事的?)话题|不属于这个话题|话题(?:不对|错了)|(?:that|this)(?:'s| is| was) (?:the )?wrong topic|wrong topic)(?=$|[，,。.!！:：\s])[，,。.!！:：\s]*/i.exec(text);
     return match ? text.slice(match[0].length).trim() : undefined;
+}
+// Correct the preceding question only with a clear object and exactly one match.
+// Ordinary clarifications (“我说的是颜色”, “再改一下标题”) continue normally.
+export function directCorrection(text, previous, contexts) {
+    const input = text.trim().replace(/[!！.。]+$/u, '');
+    if (/^(?:这|上|刚才那)一?[句条](?:话|消息)?单独聊$|^(?:keep|treat) (?:that|the last message) (?:separate|separately)$/i.test(input))
+        return { ...newIndependentTopic(previous.text, contexts, 'correction'), correctionOf: previous.id };
+    const hint = /^(?:不对[，,\s]*)?(?:我(?:说|指)的是|I meant (?:the )?)([^，,。！？\n]{2,28})$/i.exec(input)?.[1]?.trim().toLowerCase();
+    if (!hint)
+        return;
+    const other = /^(?:另|另外)一(?:家|个|份|封|张|座)(店|商店|网站|项目|网页|文档|合同|报价|邮件|海报|城市)$/u.exec(hint);
+    const name = other?.[1] ?? hint.replace(/[「」“”"']/gu, '');
+    if (!name || (!other && name.length < 2))
+        return;
+    const matches = contexts.filter(topic => [topic.title, topic.label, topic.project].some(value => value?.toLowerCase().includes(name)));
+    if (other && !matches.some(topic => topic.id === previous.contextId))
+        return;
+    if (!other && matches.some(topic => topic.id === previous.contextId))
+        return;
+    const candidates = matches.filter(topic => topic.id !== previous.contextId);
+    if (candidates.length === 1)
+        return { action: 'MOUNT', contextId: candidates[0].id, correctionOf: previous.id, reason: 'correction' };
 }
 const FILLER = new Set(['这个', '那个', '一下', '帮我', '可以', '什么', '怎么', '我们', '你们', '现在', '然后', '还有', '这是', '那是', '是不是', 'the', 'and', 'for', 'with', 'this', 'that']);
 /** Scripts written without spaces between words (Chinese, Japanese): split into runs and pairs, not words. */

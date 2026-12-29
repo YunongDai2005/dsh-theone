@@ -65,7 +65,7 @@ export function applicableNotices(file, version, now = Date.now()) {
     }
     return result;
 }
-/** Reads the notice file at most every half hour, so a new notice shows the same session; a failure simply means no notices. */
+/** Reads on demand, at most once every half hour. A failure simply means no notices. */
 export class NoticeBoard {
     version;
     url;

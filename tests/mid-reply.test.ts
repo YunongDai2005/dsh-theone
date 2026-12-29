@@ -86,8 +86,8 @@ test('an interjection about another matter starts that topic at once and becomes
     assert.equal(shadow.focus?.topicId, 'ctx_qwen_9070xt')
     const mid = fixture.routed.at(-1)!
     assert.equal(mid.running?.topicId, 'ctx_qwen_9070xt')
-    assert.equal(mid.running?.request, 'Qwen 那个')
-    assert.equal(mid.running?.progress, 'Qwen 正在测')
+    assert.equal(mid.running?.request, '')
+    assert.equal(mid.running?.progress, '')
     fixture.release.resolve()
     await until(() => replies(app.gateway).length === 2 && app.gateway.status === 'idle')
     await app.gateway.whenIdle()

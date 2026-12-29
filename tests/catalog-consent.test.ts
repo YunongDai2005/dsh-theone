@@ -62,11 +62,11 @@ test('askFirst never reads or indexes user histories before consent, while own s
     assert.equal(app.catalog.snapshot().status.waiting, 2)
     assert.equal(app.catalog.incomplete, false)
     assert.equal(app.model.requests.filter(r => r.system === CATALOG_PROMPT).length, 0)
-    // Only the topic's own session is read: it holds what was said through TheOne, not earlier chats.
-    assert.deepEqual(reads, [owned.workingSessionId])
+    // Workers already have owners. No transcript needs cataloguing.
+    assert.deepEqual(reads, [])
     for (const id of [a.id, b.id]) assert.equal(app.store.indexState(id), undefined)
     assert.equal(app.store.indexState(app.gateway.id)?.status, 'skipped')
-    assert.equal(app.store.indexState(owned.workingSessionId)?.status, 'ready')
+    assert.equal(app.store.indexState(owned.workingSessionId)?.status, 'skipped')
     assert.equal(app.store.hiddenReasons().get('lost'), 'orphaned')
     assert.equal(app.store.hiddenReasons().get('archived'), 'archived')
   } finally { await app.close() }
@@ -147,7 +147,7 @@ test('excluding every known source hides a topic from routing and is reversible 
   } finally { await app.close() }
 })
 
-for (const consent of [undefined, 'declined'] as const) test(`startup migrates ready history but preserves ${consent ?? 'absent'} consent correctly`, async () => {
+for (const consent of [undefined, 'declined', 'granted'] as const) test(`startup preserves ${consent ?? 'absent'} consent correctly`, async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-consent-upgrade-'))
   const path = join(root, 'contexts.db')
   const store = new ContextStore(path)
@@ -156,8 +156,8 @@ for (const consent of [undefined, 'declined'] as const) test(`startup migrates r
   store.close()
   const app = await harness(root, fixture(), { historyCatalog: true })
   try {
-    assert.equal(app.ctx.theone.store.catalogConsent(), consent ?? 'granted')
-    assert.equal(app.ctx.theone.catalog!.snapshot().status.consent, consent ?? 'granted')
+    assert.equal(app.ctx.theone.store.catalogConsent(), consent)
+    assert.equal(app.ctx.theone.catalog!.snapshot().status.consent, consent ?? 'ask')
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
 })
 
@@ -307,7 +307,7 @@ test('folder boundaries normalize Windows drive and UNC paths without folding PO
 })
 
 for (const locale of ['zh-CN', 'en-US']) for (const mode of ['ask', 'granted', 'disabled'] as const)
-  test(`the ${locale} welcome reflects ${mode} history consent without model calls`, async () => {
+  test(`the ${locale} minimal welcome works with ${mode} history consent without model calls`, async () => {
     const app = await setup(mode !== 'disabled')
     try {
       if (mode === 'granted') app.store.setCatalogConsent('granted')
@@ -315,9 +315,11 @@ for (const locale of ['zh-CN', 'en-US']) for (const mode of ['ask', 'granted', '
       await app.gateway.whenIdle()
       const text = app.gateway.session.snapshotEvents().flatMap(event => event.type === 'assistant/message'
         ? event.data.message.content.flatMap(block => block.type === 'text' ? [block.text] : []) : []).join('')
-      // A welcome and the beta note: sorting chats and the user group are offered by the getting-started card instead.
+      // A single local greeting unlocks the native composer.
       assert.match(text, locale === 'zh-CN' ? /欢迎使用 \*\*TheOne\*\*/ : /Welcome to \*\*TheOne\*\*/)
-      assert.match(text, locale === 'zh-CN' ? /测试版/ : /still in testing/)
+      assert.match(text, locale === 'zh-CN' ? /想到哪，说到哪/ : /Keep chatting here/)
+      assert.equal(text.trim().split('\n').length, 1)
+      assert.doesNotMatch(text, /测试版|still in testing|设置|setup|import/i)
       assert.doesNotMatch(text, /话题工作区|Topic workspaces|QQ/)
       assert.equal(app.model.requests.length, 0)
     } finally { await app.close() }
@@ -344,7 +346,7 @@ for (const change of ['decline', 'exclude'] as const) test(`changing consent or 
   } finally { await app.close() }
 })
 
-test('a topic session keeps its descriptor current before consent and inside an excluded folder', async () => {
+test('worker sessions do not trigger a second catalog request, even inside an excluded folder', async () => {
   const app = await setup()
   try {
     const history = await source(app, app.root, 'EARLIER_PRIVATE_CHAT')
@@ -353,8 +355,7 @@ test('a topic session keeps its descriptor current before consent and inside an 
     await app.catalog.refresh()
     const requests = app.model.requests.filter(r => r.system === CATALOG_PROMPT)
       .map(r => JSON.parse(r.messages[0].content.filter(b => b.type === 'text').map(b => b.text).join('')))
-    assert.ok(requests.length > 0)
-    assert.ok(requests.every(payload => payload.ownedContextId && app.store.contexts().some(c => c.id === payload.ownedContextId)))
+    assert.deepEqual(requests, [])
     assert.ok(!JSON.stringify(requests).includes('EARLIER_PRIVATE_CHAT'))
     assert.equal(app.store.indexState(history.id), undefined)
     assert.equal(app.catalog.snapshot().status.consent, 'ask')

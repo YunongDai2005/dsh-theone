@@ -2877,19 +2877,19 @@ async function openSetup({ t, cellFrame, signal, onClose, newsOnly = false }) {
   ]);
   if (signal.aborted) return;
   const questions = [];
-  if (catalog && catalog.status.consent !== "granted") questions.push({ key: "sort", title: t("setup.sortTitle"), body: t("setup.sortBody"), pick: 0, options: [
-    { icon: "absorb", hero: 0, label: t("setup.sortYes"), hint: t("setup.sortYesHint"), recommended: true },
+  if (catalog && catalog.status.consent !== "granted") questions.push({ key: "sort", title: t("setup.sortTitle"), body: t("setup.sortBody"), pick: 1, options: [
+    { icon: "absorb", hero: 0, label: t("setup.sortYes"), hint: t("setup.sortYesHint") },
     { icon: "loose", hero: 1, label: t("setup.sortNo"), hint: t("setup.sortNoHint") }
   ] });
   if (settings) {
     questions.push({ key: "side", title: t("setup.sideTitle"), body: t("setup.sideBody"), pick: settings.savedValues.hideTopicSessions ? 1 : 0, options: [
-      { icon: "sidebar", hero: 0, label: t("setup.sideShow"), hint: t("setup.sideShowHint"), recommended: true },
-      { icon: "list", hero: 1, label: t("setup.sideHide"), hint: t("setup.sideHideHint") }
+      { icon: "sidebar", hero: 0, label: t("setup.sideShow"), hint: t("setup.sideShowHint") },
+      { icon: "list", hero: 1, label: t("setup.sideHide"), hint: t("setup.sideHideHint"), recommended: true }
     ] });
-    questions.push({ key: "tag", title: t("setup.tagTitle"), body: t("setup.tagBody"), pick: 0, options: [
-      { icon: "some", hero: 1, label: t("setup.tagSwitch"), hint: t("setup.tagSwitchHint"), recommended: true },
+    questions.push({ key: "tag", title: t("setup.tagTitle"), body: t("setup.tagBody"), pick: notices.indexOf(settings.savedValues.routeNotice), options: [
+      { icon: "some", hero: 1, label: t("setup.tagSwitch"), hint: t("setup.tagSwitchHint") },
       { icon: "all", hero: 2, label: t("setup.tagAll"), hint: t("setup.tagAllHint") },
-      { icon: "none", hero: 0, label: t("setup.tagNone"), hint: t("setup.tagNoneHint") }
+      { icon: "none", hero: 0, label: t("setup.tagNone"), hint: t("setup.tagNoneHint"), recommended: true }
     ] });
   }
   const hint = (option) => option.recommended ? `<b>${escape(t("setup.recommended"))}</b>${escape(option.hint)}` : escape(option.hint);
@@ -3171,18 +3171,18 @@ var zh = {
   "settings.other": "\u5176\u4ED6",
   "settings.sessions": "\u4F1A\u8BDD\u663E\u793A",
   "settings.hideTopicSessions": "\u9690\u85CF\u8BDD\u9898\u4F1A\u8BDD",
-  "settings.help.hideTopicSessions": "\u9ED8\u8BA4\u5173\u95ED\uFF0C\u4E3B\u804A\u5929\u53D1\u8D77\u7684\u8BDD\u9898\u4F1A\u8BDD\u4F1A\u663E\u793A\u5728\u4FA7\u8FB9\u680F\u3002\u5F00\u542F\u540E\u9690\u85CF\u8FD9\u4E9B\u4F1A\u8BDD\uFF0C\u4ECD\u53EF\u4ECE\u8BDD\u9898\u5217\u8868\u8BBF\u95EE\u3002\u4FDD\u5B58\u540E\u751F\u6548\u3002",
+  "settings.help.hideTopicSessions": "\u65B0\u5B89\u88C5\u9ED8\u8BA4\u6536\u8D77\u540E\u53F0\u8BDD\u9898\u4F1A\u8BDD\u3002\u5173\u95ED\u540E\u53EF\u5728\u4FA7\u8FB9\u680F\u663E\u793A\u3002\u8BDD\u9898\u5DE5\u4F5C\u533A\u59CB\u7EC8\u53EF\u7528\uFF0C\u666E\u901A DSH \u4F1A\u8BDD\u4E0D\u53D7\u5F71\u54CD\u3002",
   "settings.notices": "\u663E\u793A\u516C\u544A",
   "settings.advanced": "\u9AD8\u7EA7",
   "settings.experimental": "\u6D4B\u8BD5\u529F\u80FD",
   "settings.experimentalIntro": "\u6D4B\u8BD5\u529F\u80FD\uFF0C\u9ED8\u8BA4\u5173\u95ED\u3002\u66F4\u6539\u540E\u9700\u91CD\u542F\u751F\u6548\u3002",
   "settings.factLinks": "\u5171\u4EAB\u5DF2\u786E\u8BA4\u7684\u8981\u70B9",
-  "settings.help.factLinks": "\u8BDD\u9898\u95F4\u4EC5\u5171\u4EAB\u7ECF\u4F60\u786E\u8BA4\u7684\u8981\u70B9\uFF08\u6570\u5B57\u3001\u51B3\u5B9A\u3001\u6587\u4EF6\u4F4D\u7F6E\uFF09\uFF0C\u9644\u5E26\u7248\u672C\u548C\u51FA\u5904\u3002\u8981\u70B9\u53D8\u66F4\u65F6\uFF0C\u5F15\u7528\u5B83\u7684\u8BDD\u9898\u4F1A\u6536\u5230\u63D0\u793A\u3002",
+  "settings.help.factLinks": "\u4EC5\u5728\u672C\u8F6E\u9700\u8981\u65F6\u5F15\u7528\u4F60\u786E\u8BA4\u8FC7\u7684\u8981\u70B9\uFF0C\u9644\u5E26\u7248\u672C\u548C\u51FA\u5904\u3002\u66F4\u65B0\u4E0D\u4F1A\u81EA\u52A8\u6539\u5199\u5176\u4ED6\u8BDD\u9898\u7684\u65E7\u7A3F\u3002",
   "settings.factExtraction": "\u81EA\u52A8\u8BB0\u5F55\u8981\u70B9",
   "settings.help.factExtraction": "\u9700\u5148\u5F00\u542F\u4E0A\u4E00\u9879\u3002\u6BCF\u8F6E\u7ED3\u675F\u540E\u989D\u5916\u8C03\u7528\u4E00\u6B21\u5C0F\u6A21\u578B\uFF0C\u8865\u8BB0\u9057\u6F0F\u7684\u8981\u70B9\uFF0C\u4ECD\u4EC5\u5171\u4EAB\u7ECF\u4F60\u786E\u8BA4\u7684\u5185\u5BB9\u3002",
   "settings.persistentWork": "\u6301\u7EED\u4EFB\u52A1",
   "settings.help.persistentWork": "\u6301\u7EED\u8DDF\u8E2A GitHub PR \u7684\u68C0\u67E5\u7ED3\u679C\uFF0C\u6709\u53D8\u5316\u65F6\u5728\u4E3B\u804A\u5929\u901A\u77E5\u3002\u53EA\u8BFB\uFF0C\u4E0D\u4FEE\u6539\u4EE3\u7801\u3002",
-  "settings.help.notices": "\u663E\u793A\u65B0\u7248\u672C\u548C\u91CD\u8981\u901A\u77E5\uFF0C\u4E0D\u4F1A\u4E0A\u4F20\u4EFB\u4F55\u6570\u636E\u3002",
+  "settings.help.notices": "\u4EC5\u5728\u8BBE\u7F6E\u9875\u67E5\u770B\u516C\u544A\u3002",
   "notice.label": "\u516C\u544A",
   "notice.more": "\u67E5\u770B\u8BE6\u60C5",
   "notice.ok": "\u77E5\u9053\u4E86",
@@ -3295,19 +3295,19 @@ var zh = {
   "settings.history": "\u5386\u53F2\u6574\u7406",
   "settings.linkage": "\u8BDD\u9898\u8054\u52A8",
   "settings.linkScope": "\u8054\u52A8\u8303\u56F4",
-  "settings.help.linkScope": "\u76F8\u5173\u8BDD\u9898\u5171\u4EAB\u8FDB\u5C55\u7684\u8303\u56F4\u3002\u624B\u52A8\u5173\u8054\u548C\u300C\u4E0D\u5171\u4EAB\u300D\u8BBE\u7F6E\u4F18\u5148\u3002",
+  "settings.help.linkScope": "\u4EC5\u5728\u4F60\u8981\u6C42\u65F6\u501F\u7528\u6307\u5B9A\u5185\u5BB9\uFF0C\u4F8B\u5982\u65E5\u671F\u6216\u683C\u5F0F\u3002\u8BBE\u4E3A\u300C\u4E0D\u5171\u4EAB\u300D\u6216\u89E3\u9664\u5173\u8054\u540E\uFF0C\u5176\u4ED6\u8BDD\u9898\u65E0\u6CD5\u518D\u5F15\u7528\u5B83\u3002",
   "settings.routeNotice": "\u8BDD\u9898\u63D0\u793A",
   "settings.help.routeNotice": "\u4E3B\u804A\u5929\u4E2D\u663E\u793A\u6D88\u606F\u6240\u5C5E\u8BDD\u9898\u7684\u65B9\u5F0F\u3002",
   "settings.scope.off": "\u5173\u95ED",
   "settings.scope.workspace": "\u4EC5\u540C\u4E00\u5DE5\u4F5C\u533A",
-  "settings.scope.auto": "\u81EA\u52A8\u5B66\u4E60",
+  "settings.scope.auto": "\u6309\u672C\u8F6E\u9700\u8981\u5F15\u7528",
   "settings.notice.hidden": "\u9690\u85CF",
   "settings.notice.switch": "\u4EC5\u5207\u6362\u65F6\u663E\u793A",
   "settings.notice.all": "\u5168\u90E8\u663E\u793A",
   "settings.workerProvider": "\u56FA\u5B9A\u6A21\u578B\u670D\u52A1\u5546",
   "settings.workerModel": "\u56FA\u5B9A\u6A21\u578B\u540D\u79F0",
   "settings.routerMode": "\u8DEF\u7531\u5224\u65AD\u65B9\u5F0F",
-  "settings.historyCatalog": "\u81EA\u52A8\u6574\u7406\u5386\u53F2",
+  "settings.historyCatalog": "\u5141\u8BB8\u6574\u7406\u65E7\u4F1A\u8BDD",
   "settings.catalogIntervalMs": "\u5386\u53F2\u8865\u626B\u95F4\u9694",
   "settings.maxDescriptorChars": "\u8BDD\u9898\u6458\u8981\u957F\u5EA6\u4E0A\u9650",
   "settings.maxResponseChars": "\u5355\u6B65\u56DE\u590D\u957F\u5EA6\u4E0A\u9650",
@@ -3317,13 +3317,15 @@ var zh = {
   "settings.help.workerProvider": "\u56FA\u5B9A\u540E\u53F0\u4F7F\u7528\u7684\u6A21\u578B\u670D\u52A1\u5546\u3002\u7559\u7A7A\u5219\u8DDF\u968F DSH\u3002",
   "settings.help.workerModel": "\u7528\u4E8E\u8BDD\u9898\u5206\u914D\u548C\u540E\u53F0\u4EFB\u52A1\u7684\u6A21\u578B\u3002",
   "settings.help.routerMode": "\u9009\u62E9\u7531\u6A21\u578B\u6216\u89C4\u5219\u5224\u65AD\u6D88\u606F\u6240\u5C5E\u8BDD\u9898\u3002",
-  "settings.help.historyCatalog": "\u5C06\u4EE5\u5F80\u4F1A\u8BDD\u6574\u7406\u4E3A\u8BDD\u9898\u5E76\u5206\u7EC4\u3002\u5173\u95ED\u540E\u4FDD\u7559\u5DF2\u6574\u7406\u7684\u5185\u5BB9\u3002",
+  "settings.help.historyCatalog": "\u5728\u8BDD\u9898\u5DE5\u4F5C\u533A\u6216\u8BBE\u7F6E\u5411\u5BFC\u4E2D\u540C\u610F\u540E\uFF0C\u624D\u4F1A\u6574\u7406\u65E7\u4F1A\u8BDD\u3002\u5173\u95ED\u540E\u4FDD\u7559\u5DF2\u6574\u7406\u7684\u5185\u5BB9\u3002",
   "settings.help.catalogIntervalMs": "\u68C0\u67E5\u65B0\u4F1A\u8BDD\u7684\u95F4\u9694\uFF0C\u6700\u5C11 10 \u79D2\u3002",
   "settings.help.maxDescriptorChars": "\u4F20\u7ED9\u8BDD\u9898\u7684\u8BF4\u660E\u5B57\u6570\u4E0A\u9650\uFF0C\u6700\u5C11 128\u3002",
   "settings.help.maxResponseChars": "\u540E\u53F0\u5355\u6B65\u56DE\u590D\uFF08\u542B\u601D\u8003\uFF09\u7684\u5B57\u6570\u4E0A\u9650\uFF0C\u6700\u5C11 128\u3002",
   "settings.help.databasePath": "\u5B58\u50A8\u8BDD\u9898\u3001\u5206\u7EC4\u548C\u8DEF\u7531\u8BB0\u5F55\uFF0C\u539F\u59CB\u804A\u5929\u7531 DSH \u4FDD\u5B58\u3002\u5982\u9700\u66F4\u6362\u4F4D\u7F6E\uFF0C\u8BF7\u8BBE\u7F6E\u73AF\u5883\u53D8\u91CF THEONE_DATABASE_PATH \u5E76\u91CD\u542F DSH\u3002",
   "settings.help.contextsPath": "\u53EF\u9009\u3002\u5BFC\u5165\u81EA\u5B9A\u4E49\u8BDD\u9898\u76EE\u5F55\uFF08JSON\uFF09\u3002\u6E05\u7A7A\u6B64\u9879\u4E0D\u4F1A\u5220\u9664\u5DF2\u5BFC\u5165\u7684\u8BDD\u9898\u3002",
   "settings.help.gatewayKey": "\u7528\u4E8E\u533A\u5206\u4E3B\u804A\u5929\u5165\u53E3\uFF0C\u901A\u5E38\u4FDD\u6301 default\u3002\u4EC5\u53EF\u901A\u8FC7\u73AF\u5883\u53D8\u91CF THEONE_GATEWAY_KEY \u4FEE\u6539\u3002",
+  "gateway.showTopics": "\u663E\u793A\u8BDD\u9898\u6C14\u6CE1",
+  "gateway.hideTopics": "\u9690\u85CF\u8BDD\u9898\u6C14\u6CE1",
   "catalog.title": "\u8BDD\u9898\u5DE5\u4F5C\u533A",
   "foam.more": "\u8FD8\u6709 {n} \u4E2A\u8BDD\u9898 \xB7 \u70B9\u5F00\u770B\u5168\u90E8",
   "foam.running": "\u6B63\u5728\u56DE\u7B54 {s} \u79D2",
@@ -3671,18 +3673,18 @@ var en = {
   "settings.other": "Other",
   "settings.sessions": "Session visibility",
   "settings.hideTopicSessions": "Hide topic sessions",
-  "settings.help.hideTopicSessions": "Off by default: topic sessions started from main chat appear in the sidebar. Enable to hide them; they remain accessible in the topic list. Applies when saved.",
+  "settings.help.hideTopicSessions": "Fresh installations hide background topic sessions from the sidebar. Turn this off to show them. Topic workspaces and regular DSH chats remain available.",
   "settings.notices": "Show notices",
   "settings.advanced": "Advanced",
   "settings.experimental": "Experimental",
   "settings.experimentalIntro": "Experimental, off by default. Changes take effect after a restart.",
   "settings.factLinks": "Share confirmed facts",
-  "settings.help.factLinks": "Topics share only facts you confirmed (figures, decisions, file locations), with version and source. When a fact changes, topics that use it are notified.",
+  "settings.help.factLinks": "Reuse confirmed facts with their version and source when requested. Updates never rewrite earlier drafts automatically.",
   "settings.factExtraction": "Record facts automatically",
   "settings.help.factExtraction": "Requires the option above. After each turn, one extra small-model call records missed facts; still only confirmed facts are shared.",
   "settings.persistentWork": "Ongoing tasks",
   "settings.help.persistentWork": "Track a GitHub PR's checks and notify in main chat when they change. Read-only; never changes code.",
-  "settings.help.notices": "Show new versions and important notices. No data is uploaded.",
+  "settings.help.notices": "View notices inside settings only.",
   "notice.label": "Notice",
   "notice.more": "Read more",
   "notice.ok": "Got it",
@@ -3795,19 +3797,19 @@ var en = {
   "settings.history": "History organization",
   "settings.linkage": "Topic linking",
   "settings.linkScope": "Linking scope",
-  "settings.help.linkScope": `How widely related topics share progress. Manual links and "don't share" take priority.`,
+  "settings.help.linkScope": "Only requested details, such as dates or formatting, can be shared. Private and unlinked topics stay separate.",
   "settings.routeNotice": "Topic notices",
   "settings.help.routeNotice": "How main chat shows which topic a message belongs to.",
   "settings.scope.off": "Off",
   "settings.scope.workspace": "Same workspace only",
-  "settings.scope.auto": "Learn automatically",
+  "settings.scope.auto": "On request",
   "settings.notice.hidden": "Hidden",
   "settings.notice.switch": "Only on topic changes",
   "settings.notice.all": "Always",
   "settings.workerProvider": "Fixed model provider",
   "settings.workerModel": "Fixed model name",
   "settings.routerMode": "Routing method",
-  "settings.historyCatalog": "Organize history automatically",
+  "settings.historyCatalog": "Allow organizing earlier chats",
   "settings.catalogIntervalMs": "History scan interval",
   "settings.maxDescriptorChars": "Topic description limit",
   "settings.maxResponseChars": "Per-step reply limit",
@@ -3817,13 +3819,15 @@ var en = {
   "settings.help.workerProvider": "Pin the model provider used in the background. Leave empty to follow DSH.",
   "settings.help.workerModel": "The model used for topic routing and background work.",
   "settings.help.routerMode": "Choose whether a model or rules decide which topic a message belongs to.",
-  "settings.help.historyCatalog": "Organize earlier chats into topics and groups. Turning this off keeps what is already organized.",
+  "settings.help.historyCatalog": "Organizing earlier chats requires your consent in the topic workspace or setup guide. Turning this off keeps what is already organized.",
   "settings.help.catalogIntervalMs": "Interval between checks for new chats; at least 10 seconds.",
   "settings.help.maxDescriptorChars": "Maximum length of the description passed to a topic; at least 128.",
   "settings.help.maxResponseChars": "Maximum length of one background reply step, thinking included; at least 128.",
   "settings.help.databasePath": "Stores topics, groups and routing records; DSH keeps the original chats. To change the location, set THEONE_DATABASE_PATH and restart DSH.",
   "settings.help.contextsPath": "Optional. Import a custom topic list (JSON). Clearing this does not remove imported topics.",
   "settings.help.gatewayKey": "Distinguishes main chat entries; usually default. Can only be changed with THEONE_GATEWAY_KEY.",
+  "gateway.showTopics": "Show topic bubbles",
+  "gateway.hideTopics": "Hide topic bubbles",
   "catalog.title": "Topic workspaces",
   "foam.more": "{n} more topics \xB7 click to see all",
   "foam.running": "Answering \xB7 {s}s",
@@ -5925,12 +5929,7 @@ var workCss = `.theone-tasks{padding:24px;max-width:900px;margin:auto;overflow:a
 
 // src/client.ts
 var QQ_GROUP = "1080980184";
-var ONBOARDING = "theone-onboarding";
-var SETUP = "theone-setup-1";
-var NEWS = "theone-news-cluster";
-var NEWS_LATER = "dsh-theone-news-later";
 var SETTINGS_REVISION = "dsh-theone-settings-revision";
-var FIRST_TURN = 1;
 var FEEDBACK_EMAIL = "theone@yulid.org";
 var PLACEHOLDERS = /* @__PURE__ */ new Set(["\u7B49\u5F85\u9996\u6B21\u6267\u884C", "\u65B0\u8BDD\u9898\uFF0C\u5C1A\u65E0\u5386\u53F2\u6458\u8981\u3002"]);
 var GITHUB_URL = "https://github.com/YunongDai2005/dsh-theone";
@@ -6527,6 +6526,13 @@ function apply(ctx) {
   function SidebarEntry({ size }) {
     const t2 = useText();
     const marker = (0, import_react2.useRef)(null);
+    const [showTopics, setShowTopics] = (0, import_react2.useState)(() => {
+      try {
+        return localStorage.getItem("theone-show-topics") === "yes";
+      } catch {
+        return false;
+      }
+    });
     const pending = (0, import_react2.useSyncExternalStore)(subscribeUpdate, () => !!update?.available && !update.state);
     const id = (0, import_react2.useSyncExternalStore)(navigation.subscribe, navigation.getSnapshot);
     const sessions = (0, import_react2.useSyncExternalStore)(ctx.sessions.list.subscribe, ctx.sessions.list.getSnapshot);
@@ -6556,7 +6562,10 @@ function apply(ctx) {
           button.focus();
         } else if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Home" || event.key === "End") {
           event.preventDefault();
-          menu?.querySelector("button")?.focus();
+          const items = Array.from(menu?.querySelectorAll("button") ?? []);
+          const at = items.findIndex((item) => item === document.activeElement);
+          const index = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (at + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+          items[index]?.focus();
         }
       };
       const open = (x, y) => {
@@ -6574,7 +6583,43 @@ function apply(ctx) {
           close();
           openSettings();
         });
-        menu.append(item);
+        const setup = document.createElement("button");
+        setup.type = "button";
+        setup.setAttribute("role", "menuitem");
+        setup.textContent = t2("setup.label");
+        setup.addEventListener("click", () => {
+          close();
+          void openSetup({
+            t: (key) => t2(key),
+            cellFrame,
+            signal: lifetime.signal,
+            onClose: () => {
+              if (button.isConnected) button.focus();
+            }
+          });
+        });
+        const topics = document.createElement("button");
+        topics.type = "button";
+        topics.setAttribute("role", "menuitem");
+        topics.textContent = t2("catalog.title");
+        topics.addEventListener("click", () => {
+          close();
+          ctx.layout.selectPanel(catalogPanelId);
+        });
+        const bubbles = document.createElement("button");
+        bubbles.type = "button";
+        bubbles.setAttribute("role", "menuitem");
+        bubbles.textContent = t2(showTopics ? "gateway.hideTopics" : "gateway.showTopics");
+        bubbles.addEventListener("click", () => {
+          close();
+          try {
+            localStorage.setItem("theone-show-topics", showTopics ? "no" : "yes");
+          } catch {
+          }
+          setShowTopics(!showTopics);
+          button.focus();
+        });
+        menu.append(item, setup, topics, bubbles);
         document.body.append(menu);
         const bounds = menu.getBoundingClientRect();
         menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - bounds.width - 8))}px`;
@@ -6606,7 +6651,7 @@ function apply(ctx) {
         button.removeEventListener("contextmenu", contextmenu);
         button.removeEventListener("keydown", keyboard);
       };
-    }, [size]);
+    }, [size, showTopics]);
     (0, import_react2.useEffect)(() => {
       const button = marker.current?.closest("button");
       if (!button || !active) return;
@@ -6635,7 +6680,7 @@ function apply(ctx) {
     const foam = (0, import_react2.useRef)(void 0);
     (0, import_react2.useEffect)(() => {
       const button = marker.current?.closest("button");
-      if (!button) return;
+      if (!button || !showTopics) return;
       const host = foam.current = mountFoamHost({
         button,
         signal: lifetime.signal,
@@ -6664,7 +6709,7 @@ function apply(ctx) {
         foam.current = void 0;
         document.documentElement.removeAttribute("data-theone-foam");
       };
-    }, []);
+    }, [showTopics]);
     (0, import_react2.useEffect)(() => {
       foam.current?.setRail(size !== 16);
     }, [size]);
@@ -6899,7 +6944,6 @@ function apply(ctx) {
     };
   };
   const localized = (value) => localeSnapshot().active.startsWith("zh") ? value.zh ?? value.en ?? "" : value.en ?? value.zh ?? "";
-  const shownDialogs = /* @__PURE__ */ new Set();
   const dismissNotice = (id) => {
     setNotices(notices2.filter((notice) => notice.id !== id));
     void fetch("/api/theone/notices", {
@@ -6911,120 +6955,23 @@ function apply(ctx) {
     }).catch(() => {
     });
   };
-  function openNoticeDialog(notice) {
-    shownDialogs.add(notice.id);
-    const backdrop = document.createElement("div");
-    backdrop.className = "theone-dialog-backdrop";
-    backdrop.setAttribute("translate", "no");
-    const card2 = document.createElement("div");
-    card2.className = "theone-dialog";
-    card2.setAttribute("role", "dialog");
-    card2.setAttribute("aria-modal", "true");
-    const title = document.createElement("h2");
-    title.id = "theone-notice-title";
-    title.textContent = localized(notice.title);
-    card2.setAttribute("aria-labelledby", title.id);
-    const body = document.createElement("p");
-    body.className = "theone-dialog-body";
-    body.textContent = localized(notice.body);
-    const footer = document.createElement("div");
-    footer.className = "theone-dialog-actions";
-    const close = () => {
-      backdrop.remove();
-      document.removeEventListener("keydown", keydown, true);
-      dismissNotice(notice.id);
-    };
-    const keydown = (event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        close();
-      }
-    };
-    if (notice.link) {
-      const more = document.createElement("button");
-      more.type = "button";
-      more.textContent = t("notice.more");
-      more.addEventListener("click", () => {
-        window.open(notice.link, "_blank", "noopener");
-        close();
-      });
-      footer.append(more);
-    }
-    const ok = document.createElement("button");
-    ok.type = "button";
-    ok.className = "theone-dialog-primary";
-    ok.textContent = t("notice.ok");
-    ok.addEventListener("click", close);
-    footer.append(ok);
-    card2.append(title, body, footer);
-    backdrop.append(card2);
-    document.addEventListener("keydown", keydown, true);
-    document.body.append(backdrop);
-    ok.focus();
-  }
-  let onboarding = false, setupShown = false;
   const readNotices = async () => {
     try {
       const response = await fetch("/api/theone/notices", { signal: lifetime.signal, cache: "no-store" });
       if (!response.ok) return;
       const value = await response.json();
-      onboarding = value.onboarding === true;
       setNotices(value.notices);
-      if (value.setup === true && !setupShown) {
-        setupShown = true;
-        void openSetup({
-          t: (key) => t(key),
-          cellFrame,
-          signal: lifetime.signal,
-          onClose: ({ sawNews }) => {
-            dismissNotice(SETUP);
-            if (sawNews) dismissNotice(NEWS);
-            if (onboarding) {
-              onboarding = false;
-              dismissNotice(ONBOARDING);
-            }
-          }
-        });
-        return;
-      }
-      if (value.news === true && !setupShown) {
-        setupShown = true;
-        void openSetup({ t: (key) => t(key), cellFrame, signal: lifetime.signal, newsOnly: true, onClose: ({ finished, sawNews }) => {
-          let putOffBefore = false;
-          try {
-            putOffBefore = localStorage.getItem(NEWS_LATER) === NEWS;
-          } catch {
-          }
-          if (finished || sawNews || putOffBefore) {
-            dismissNotice(NEWS);
-            return;
-          }
-          try {
-            localStorage.setItem(NEWS_LATER, NEWS);
-          } catch {
-            dismissNotice(NEWS);
-          }
-        } });
-        return;
-      }
-      const important = notices2.find((notice) => notice.level === "important" && !shownDialogs.has(notice.id));
-      if (important && !document.querySelector(".theone-dialog-backdrop")) openNoticeDialog(important);
     } catch {
     }
   };
-  ctx.effect(() => {
-    void readNotices();
-    const timer = setInterval(() => {
-      void readNotices();
-    }, 18e5);
-    return () => clearInterval(timer);
-  });
-  function NoticeStrip({ directory }) {
+  function NoticeStrip() {
     const t2 = useText();
-    const state = (0, import_react2.useSyncExternalStore)((listener) => directory.subscribe(listener), () => directory.getSnapshot());
+    (0, import_react2.useEffect)(() => {
+      void readNotices();
+    }, []);
     const list = (0, import_react2.useSyncExternalStore)(subscribeNotices, () => notices2);
-    const notice = list.find((item) => item.level === "info");
-    if ((state.pending ?? state.current)?.provider !== "theone" || !notice) return null;
+    const notice = list.find((item) => item.level === "important") ?? list[0];
+    if (!notice) return null;
     const title = localized(notice.title), body = localized(notice.body);
     return (0, import_react2.createElement)(
       "div",
@@ -7044,45 +6991,6 @@ ${body}` }, (0, import_react2.createElement)("strong", null, title), " ", body),
       (0, import_react2.createElement)("button", { type: "button", className: "theone-notice-close", "aria-label": t2("notice.close"), title: t2("notice.close"), onClick: () => dismissNotice(notice.id) }, icon("close", 14))
     );
   }
-  function OnboardingCard({ directory, turn }) {
-    const t2 = useText();
-    const state = (0, import_react2.useSyncExternalStore)((listener) => directory.subscribe(listener), () => directory.getSnapshot());
-    (0, import_react2.useSyncExternalStore)(subscribeNotices, () => notices2);
-    const [consent, setConsent] = (0, import_react2.useState)();
-    const [copied, setCopied] = (0, import_react2.useState)(false);
-    const welcome = turn.turn === FIRST_TURN && (state.pending ?? state.current)?.provider === "theone";
-    const shown = onboarding && welcome && turn.status === "closed";
-    (0, import_react2.useEffect)(() => {
-      if (!shown) return;
-      void fetch("/api/theone/catalog", { signal: lifetime.signal, cache: "no-store" }).then((response) => response.ok ? response.json() : void 0).then((value) => {
-        if (value) setConsent(value.status.consent);
-      }, () => {
-      });
-    }, [shown]);
-    const mark = welcome ? (0, import_react2.createElement)("span", { className: "theone-welcome-mark", hidden: true }) : null;
-    if (!shown) return mark;
-    const close = () => {
-      onboarding = false;
-      dismissNotice(ONBOARDING);
-    };
-    const sorted = consent === "granted";
-    const chip = (glyph, label2, hint, action, primary = false) => (0, import_react2.createElement)("button", { type: "button", className: "theone-start-chip", "data-primary": primary, title: hint, onClick: action }, icon(glyph, 14), label2);
-    return (0, import_react2.createElement)(import_react2.Fragment, null, mark, (0, import_react2.createElement)(
-      "div",
-      { className: "theone-start", role: "group", "aria-label": t2("start.title"), translate: "no" },
-      chip("grid", t2(sorted ? "start.topicsTitle" : "start.sortTitle"), t2(sorted ? "start.topicsBody" : "start.sortBody"), () => ctx.layout.selectPanel(catalogPanelId), true),
-      (0, import_react2.createElement)("button", { type: "button", className: "theone-start-chip theone-start-icon", "data-copied": copied, ...tip(t2(copied ? "start.groupCopied" : "start.groupTip")), onClick: () => {
-        void navigator.clipboard?.writeText(QQ_GROUP).then(() => {
-          setCopied(true);
-          setTimeout(() => setCopied(false), 2400);
-        }, () => {
-        });
-      } }, icon("users", 15)),
-      (0, import_react2.createElement)(EmailLink, { className: "theone-start-chip theone-start-icon", size: 15 }),
-      (0, import_react2.createElement)("a", { className: "theone-start-chip theone-start-icon", href: GITHUB_URL, target: "_blank", rel: "noopener", ...tip(t2("catalog.github")) }, icon("github", 15)),
-      (0, import_react2.createElement)("button", { type: "button", className: "theone-start-close", ...tip(t2("start.close")), onClick: close }, icon("close", 12))
-    ));
-  }
   ctx.inject(["slots", "modelDirectories"], (scope) => {
     const slots = scope.slots;
     slots.inject("conversation.input.right", () => slots.register({
@@ -7091,18 +6999,6 @@ ${body}` }, (0, import_react2.createElement)("strong", null, title), " ", body),
       order: 100,
       inject: (sessionId) => ({ directory: scope.modelDirectories.directoryFor(sessionId).store })
     }, BackgroundModel));
-    slots.inject("conversation.composer.dock", () => slots.register({
-      name: "conversation.composer.dock",
-      id: "theone.notice",
-      order: 100,
-      inject: (sessionId) => ({ directory: scope.modelDirectories.directoryFor(sessionId).store })
-    }, NoticeStrip));
-    slots.inject("conversation.chat.turnTail", () => slots.register({
-      name: "conversation.chat.turnTail",
-      id: "theone.onboarding",
-      order: 10,
-      inject: (sessionId) => ({ directory: scope.modelDirectories.directoryFor(sessionId).store })
-    }, OnboardingCard));
   });
   function GatewayPanel() {
     const t2 = useText();
@@ -7606,6 +7502,7 @@ ${body}` }, (0, import_react2.createElement)("strong", null, title), " ", body),
       "section",
       { className: "theone-settings", translate: "no" },
       (0, import_react2.createElement)(UpdateSection),
+      snapshot?.values.notices && (0, import_react2.createElement)(NoticeStrip),
       (0, import_react2.createElement)(RemoteApps),
       !snapshot && !error ? (0, import_react2.createElement)("p", { role: "status" }, t2("settings.loading")) : null,
       error ? (0, import_react2.createElement)("p", { role: "alert" }, t2("settings.error"), " ", (0, import_react2.createElement)("button", { type: "button", onClick: () => setAttempt((n) => n + 1) }, t2("retry"))) : null,
@@ -8732,11 +8629,7 @@ ${body}` }, (0, import_react2.createElement)("strong", null, title), " ", body),
   }).catch(() => {
   });
   ctx.slots.inject("sidebar.panellist", () => [
-    ctx.slots.register({ name: "sidebar.panellist", id: panelId, order: -1e3, label: () => t("gateway.title") }, SidebarEntry),
-    ctx.slots.register({ name: "sidebar.panellist", id: catalogPanelId, order: -999, label: () => t("catalog.title") }, ({ size }) => {
-      const t2 = useText();
-      return (0, import_react2.createElement)("span", { className: "theone-catalog-entry theone-workspace-entry", translate: "no" }, icon("grid", 16), size === 16 ? (0, import_react2.createElement)("span", null, t2("catalog.title")) : null);
-    })
+    ctx.slots.register({ name: "sidebar.panellist", id: panelId, order: -1e3, label: () => t("gateway.title") }, SidebarEntry)
   ]);
 }
 var sidebarCss = workCss + `
@@ -8783,23 +8676,9 @@ button:has(.theone-nav[data-wide=true])>span:has(.theone-nav){flex:1;min-width:0
 .theone-feedback-preview{margin:0 0 10px;font-size:13px}
 .theone-feedback-preview summary{cursor:pointer;color:var(--dsw-alias-label-secondary,#a0a0a6)}
 .theone-feedback-preview pre{max-height:220px;overflow:auto;margin:6px 0 0;padding:8px 10px;border-radius:9px;background:#0000001f;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
-.theone-start{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:2px 0 10px}
-.theone-start-chip{box-sizing:border-box;text-decoration:none;display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border:.5px solid var(--dsw-alias-border-l2,#ffffff24);border-radius:999px;corner-shape:round;background:transparent;color:var(--dsw-alias-label-secondary,#a0a0a6);font:inherit;font-size:13px;line-height:18px;white-space:nowrap;cursor:pointer;transition:background 140ms ease,color 140ms ease,border-color 140ms ease}
-.theone-start-chip .theone-icon{opacity:.75}
-.theone-start-chip[data-primary=true]{color:var(--one-accent);border-color:var(--one-line);background:var(--one-tint)}
-.theone-start-chip[data-primary=true] .theone-icon{opacity:1}
-.theone-start-chip[data-primary=true]:hover{color:var(--one-accent);border-color:color-mix(in srgb,var(--one-accent) 40%,var(--one-line));background:var(--one-tint)}
-.theone-start-chip:not([data-primary=true]):hover{background:var(--dsw-alias-interactive-bg-hover,#ffffff0f);color:var(--dsw-alias-label-primary,inherit);border-color:var(--dsw-alias-border-l3,#ffffff38)}
-.theone-start-chip:focus-visible,.theone-start-close:focus-visible{outline:2px solid var(--dsw-focus-ring-color,#4176e6);outline-offset:2px}
-.theone-start-close{display:grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:none;color:var(--dsw-alias-label-tertiary,#6f6f76);cursor:pointer;opacity:0;transition:opacity 140ms ease}
-.theone-start:hover .theone-start-close,.theone-start-close:focus-visible{opacity:1}
-.theone-start-close:hover{color:var(--dsw-alias-label-secondary,#a0a0a6)}
-.theone-start-icon{position:relative;width:30px;padding:0;justify-content:center}
-.theone-start-close{position:relative}
-:is(.theone-start,.theone-catalog) [data-tip]::after{content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 6px);z-index:5;padding:4px 8px;border:.5px solid var(--dsw-alias-border-l2,#ffffff24);border-radius:6px;background:var(--dsw-specific-sidebar-fill,#232326);box-shadow:0 4px 14px #0003;color:var(--dsw-alias-label-primary,#e8e8ea);font-size:12px;line-height:18px;font-weight:400;white-space:nowrap;pointer-events:none;opacity:0;transform:translate(-50%,2px);transition:opacity 120ms ease,transform 120ms ease}
-:is(.theone-start,.theone-catalog) :is([data-tip]:hover,[data-tip]:focus-visible,[data-copied=true])::after{opacity:1;transform:translate(-50%,0)}
-.theone-start-icon[data-copied=true]{color:var(--one-accent);border-color:var(--one-line)}
-@media(prefers-reduced-motion:reduce){.theone-start-chip,.theone-start-close,[data-tip]::after{transition:none}}
+.theone-catalog [data-tip]::after{content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 6px);z-index:5;padding:4px 8px;border:.5px solid var(--dsw-alias-border-l2,#ffffff24);border-radius:6px;background:var(--dsw-specific-sidebar-fill,#232326);box-shadow:0 4px 14px #0003;color:var(--dsw-alias-label-primary,#e8e8ea);font-size:12px;line-height:18px;font-weight:400;white-space:nowrap;pointer-events:none;opacity:0;transform:translate(-50%,2px);transition:opacity 120ms ease,transform 120ms ease}
+.theone-catalog :is([data-tip]:hover,[data-tip]:focus-visible,[data-copied=true])::after{opacity:1;transform:translate(-50%,0)}
+@media(prefers-reduced-motion:reduce){[data-tip]::after{transition:none}}
 .theone-notice{display:flex;align-items:center;gap:8px;margin:6px 4px 0;padding:6px 8px 6px 10px;border:1px solid var(--dsw-alias-border-l2,#ffffff1f);border-radius:10px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,#a0a0a6);min-width:0}
 .theone-notice-tag{flex:none;display:inline-flex;padding:3px;border-radius:6px;background:var(--one-tint);box-shadow:inset 0 0 0 .5px var(--one-line);color:var(--one-accent)}
 .theone-notice-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -8825,8 +8704,7 @@ var catalogCss = `
 button:has(.theone-catalog-entry)>span:not(:has(.theone-catalog-entry)){display:none}
 body{--one-accent:#a75b1e;--one-tint:#fff5ec;--one-line:#eed3bb;--one-soft:#a75b1e14;--one-halo:#ff780066}
 body[data-ds-dark-theme]{--one-accent:#93c8f3;--one-tint:#1d2a37;--one-line:#344d64;--one-soft:#93c8f31a;--one-halo:#80caff80}
-/* The brand word in main chat's greeting: TheOne's colour with the same soft halo as the main chat entry. */
-[data-slot="conversation.chat.flow"]:has(.theone-welcome-mark)>[data-chat-turn="1"][data-chat-flow-kind="assistant-step"] strong{color:var(--one-accent);font-weight:600;text-shadow:0 0 10px var(--one-halo),0 0 22px var(--one-halo)}
+
 .theone-catalog{--t-fg:var(--dsw-alias-label-primary,#18181b);--t-muted:var(--dsw-alias-label-secondary,#5c6370);--t-subtle:var(--dsw-alias-label-tertiary,var(--t-muted));--t-caption:var(--dsw-alias-label-caption,#9aa0aa);--t-rule:var(--dsw-alias-border-l2,#0000001a);--t-line:var(--dsw-alias-border-l3,#0000001f);--t-hover:var(--dsw-alias-interactive-bg-hover,#26314810);--t-base:var(--dsw-alias-bg-base,#fff);--t-fill:var(--dsw-alias-bg-module-platform,#f2f3f5);--t-card:var(--dsw-alias-settings-card-fill,var(--t-base));--t-accent:var(--one-accent);--t-warn:var(--dsw-alias-state-error-primary,#d9480f);
   container-type:inline-size;box-sizing:border-box;display:flex;flex-direction:column;height:100%;overflow:auto;padding:0 clamp(24px,4vw,48px) 24px;color:var(--t-fg);font-family:var(--dsw-font-family,inherit);font-size:14px;line-height:22px}
 .theone-catalog>*{flex:none;box-sizing:border-box;width:100%;max-width:960px;margin-left:auto;margin-right:auto}

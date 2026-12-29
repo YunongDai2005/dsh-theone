@@ -15,26 +15,27 @@
 
 ## How it works
 
-**Choosing a topic.** Each message is matched to the current topic, an earlier one, or a new one. By default the model you selected makes one short classification (thinking off, at most 2,048 tokens), with candidates recalled through DSH full-text search.
+**Open main chat and type**
 
-- When the quick decision would start a new topic, ask you, or goes against a number, code or name only one topic has mentioned, the same model looks again with thinking on (about one message in six). If that call fails, the first decision stands.
-- Routing never stops to ask where a message belongs. With no credible match it starts a new topic; when it cannot tell which of a few topics you mean, the closest one does the work and the others come along as reference, and the candidates it passed over stay lit in the cluster so you can move the message there; an earlier chat it cannot find continues the current topic, which can search your history itself.
-- It asks you only before acting: before a topic first changes a file, runs a command or sends something for the message, if the message may belong to another topic, the change points into another project, or routing itself could not be confirmed (say the routing call timed out), it asks once in main chat, and nothing changes without an answer.
-- When one message draws on several topics, the one doing the work gets it and the others come along as reference.
-- If the topic that gets a message finds it is not its own, it hands it back before doing anything; TheOne routes it again without that topic, and main chat shows the right topic's answer. Once per message.
-- "ok" or "go on" continues the current topic without waiting for a decision, and so does a picture or file sent without words.
-- If the classification call fails, rules decide, staying in the current topic when unsure. Rule-based routing (`THEONE_ROUTER_MODE=rules`) makes no model calls at all.
+A fresh installation hides background sessions, bubbles and routing notices. Right-click TheOne in the sidebar to open topic workspaces, show the bubbles or run setup. Existing installations retain their layout. DSH still handles its own first-run prompts and model setup.
 
-**Linking topics.** A background session starting work receives a reference briefing, and none when there is nothing new:
+**Where the message goes**
 
-- right after a topic switch, the last few turns of main chat, so "use what we just said" carries over;
-- when the message mentions a number, code or name that only another topic has mentioned, what that topic said about it and where it stands, linked or not;
-- what changed in related topics since it last heard: their latest compaction summary (dated) and the progress after it. Topics are related when a message draws on both or one looks the other up; switching between them does not count;
-- each topic's constraints, verbatim, every time.
+- “Make it more casual” revises the most recent draft. After a quick question about coffee, asking about the hotel can resume your trip. Begin with “New topic, …” for a clean session.
+- When classification is needed, the routing model receives your message, short candidate labels and matching cues. It may review the decision. The first self-contained question in an empty directory, clear follow-ups, explicit replies and returns such as “Back to the bookshop, …” with a unique name can skip classification. A service failure falls back to local rules. A self-contained request with no clear match can start separately. `THEONE_ROUTER_MODE=rules` turns off model classification. DSH still uses a model for answers.
+- “Wrong topic” or “Keep that separate” corrects a previous message. “I meant the bookshop” works when there is one match. That correction and “Keep that separate” apply to the previous turn only. They do not train a rule for future questions. TheOne lists earlier actions without automatically repeating or undoing them.
 
-The briefing is marked as reference, not instructions. For details, the background session can use `theone_read_topic` and `theone_search_history` (which can also search every topic that shares with it). Linking scope is **Learn automatically** (default), **Same workspace only** or **Off**. In the directory you can link or unlink topics and mark a topic **Do not share**; your choices always win.
+**Which details travel**
 
-**Topic directory.** Each topic shows its latest progress, the project (DSH workspace) it works in, and its status when that is not plain in progress: **Waiting on you** (it asks you something, or a restart cut its work off), **Set aside** (untouched for longer than you usually come back), or **Done** (you marked it; a new message to it reopens it). In each workspace, topics waiting on you come first and finished ones last; at the top you can filter by status and search titles, summaries and progress. Status is kept apart from the topic's record of what it worked on (its latest 20 messages and how each ended), and is worked out from it. A new topic files itself in the workspace of a topic it draws on, or of the topics in its project folder; you can move it. The **⋯** on a card marks it done or reopens it, and lets you rename, edit the summary and constraints, move to another workspace, merge (the target topic then shows **Undo merge**, which brings the merged topic back as it was), delete, or attach an existing DSH session as searchable history. **New topic** at the top right starts one by hand; the **⋯** beside it holds occasional actions such as organizing history and choosing chats. **Recent topic routing**, further down, lists where each message went, why, with which model and how long it took. With a long history, the first pass takes some time and API quota; set `THEONE_HISTORY_CATALOG=false` to turn it off.
+- Switching topics, a matching code, a shared folder or a manual link alone does not send the recent transcript, another topic’s summary or its rules.
+- “Use those dates to write a leave request” asks for dates alone. “Use the previous format” borrows recognizable headings, list structure or a table layout. Comparing two quotes needs two identifiable, permitted amounts. Asking to rewrite the previous reply can bring over that visible text.
+- Temporary references last for one request. You can keep editing the resulting draft. Source updates do not automatically change the draft. Cross-topic tool queries see only the supplied fields. Each topic can search its own history.
+- Privacy, unlinking and switching off sharing block further references. TheOne filters affected answers and compaction summaries from subsequent model input. It also withholds old references of uncertain origin. You may need to restate details.
+- Independent files use the requested project or the DSH default workspace. A reference never selects the destination folder. When the target is uncertain, the question in chat identifies the object. A different destination, tool or execution requires a new check. DSH permissions still apply.
+
+**Topic workspaces**
+
+This optional view lets you check progress, open sessions, adjust groups or sharing, and opt into organizing previous chats.
 
 ![TheOne main chat and topic workspaces](https://raw.githubusercontent.com/YunongDai2005/dsh-theone/main/docs/images/theone-topic-workspaces-en.png)
 
@@ -44,11 +45,12 @@ TheOne's settings live in DSH's own Settings: open DSH Settings and choose **The
 
 | Setting | What it does |
 | --- | --- |
-| Topic notices | How main chat shows topic changes: hidden (default; the topic cluster in the sidebar shows where each message went, and main chat holds only the conversation), one line only when the topic changes, or on every message with the reason |
-| Linking scope | Learn automatically (default), same workspace only, or off |
+| Session visibility | New installations keep topic sessions out of the sidebar. Turn hiding off to show them. |
+| Topic notices | Hidden by default. Can be shown on switches or on every message. |
+| Linking scope | On request (default), same workspace only, or off. |
 | Model | Follow DSH (default) or pin the background model from any model configured in DSH; a pinned model takes precedence over main chat's selector |
 | Routing | LLM decision (default) or rule-based |
-| History catalog | On/off and rescan interval |
+| History catalog | Organizing older conversations requires opt-in. Turning the catalog off keeps previously organized entries. |
 | Limits | Topic descriptor length; reply length per background step, thinking included |
 | Manual catalog file | Optional JSON file of hand-written topics, imported when saved (under **Advanced**) |
 | Experimental | At the bottom of the settings, all off by default, applying after a DSH restart: **Share confirmed facts** (topics share only facts the user confirmed, with version and source), **Record facts automatically** (one small model call after each turn records facts a topic left out), **Ongoing tasks** (follow a GitHub PR's checks and hear in main chat when they change; while off, the sidebar has no **Ongoing tasks**) |
@@ -57,11 +59,11 @@ The database location and entry identifier switch TheOne to different data, so t
 
 ## Data and privacy
 
-- Everything stays on your computer. Routing, topic cards and organising old sessions use the model you chose in DSH; requests go straight to that model provider, never through a TheOne server.
-- DSH keeps the original conversations and tool results; TheOne keeps only its catalog, summaries, links and routing records in its own SQLite database (`$DSH_HOME/theone/contexts.db`, `~/.dsh/theone/` by default).
-- Text sent to the router or written into briefings has API keys, passwords and similar secrets removed.
-- A topic marked **Do not share** never appears in other topics' briefings, recent-chat excerpts or lookups.
-- Notices from the author are read from `https://yulid.org/theone/notice.json` with a plain request that sends none of your data; turn them off in Settings.
+- DSH stores chats and tool events locally. TheOne stores the catalog, progress and routing decisions in `$DSH_HOME/theone/contexts.db` and companion files.
+- Your configured provider receives the message and classification cues. Public short titles can reveal the subject. The corresponding labels are masked for private or unlinked topics and when linking is off. Classification omits the recent transcript. The answering model receives the selected session’s context.
+- Common keys, email addresses and other patterns are redacted from classification text and temporary references where possible. Redaction is incomplete. DSH still handles raw user input, attachments and tools.
+- Restrictions apply to later model requests. Original events, visible replies, prior requests and previous file changes remain.
+- Opening settings can fetch the [notice file](https://yulid.org/theone/notice.json) when notices are enabled.
 - **Feedback** (bottom of Topic workspaces, or **Report a problem** on a message under Recent topic routing) sends only when you press Send, and shows everything it would send first. By default it holds versions, settings and routing error codes and timings, no chat content; for one message, its text and reply are added only if you tick the box. Reports go to `feedback.yulid.org`, are used only to look into problems and are deleted after 90 days; to have one deleted sooner, email theone@yulid.org with its id.
 - When main chat grows long, DSH compacts it through TheOne: frequently used topics keep longer summaries and their latest turns, rarely used ones keep a short status. This makes no model call.
 - Updates are installed by DSH's plugin manager and reload TheOne in place; a DSH without plugin hot reload applies them at the next restart.
@@ -69,7 +71,8 @@ The database location and entry identifier switch TheOne to different data, so t
 ## Known limitations
 
 - Telling whether a message sent during a reply is about that reply needs the routing model; with rules-only routing, every such message joins the reply, as before.
-- A new topic not about any of your projects works in DSH's own folder for chats outside any project (`Documents/deepseek-harness/default-workspace`), or in `~/.dsh/theone/gateway` if you do not have that folder. Topics organised from your existing chats work in those chats' folders.
+- New files without a project use the DSH default workspace, with the plugin’s `gateway` directory as a fallback. Earlier sessions retain their own directories. DSH controls opaque shell commands and external tools.
+- This version handles one deliverable at a time. It does not split independent operations automatically. Field recognition uses bounded patterns and recent visible text. Relative dates, ambiguous values, retractions and long passages can require additional input. Separate conversations can still share a filesystem.
 - Main chat stores copies of tool calls, so its log grows with use; entry-log rotation is not implemented yet.
 - Only one DSH process should use a database at a time.
 - Image output is not forwarded yet; there is no vector search; a topic cannot be split in two yet (a merge can be undone).
@@ -89,7 +92,7 @@ Messages arrive only while DSH is running, not while the computer sleeps or DSH 
 
 ## How well does it route?
 
-Claims are cheap, so we built a public benchmark, **InterleaveBench**: one person pushing 3–5 things forward in the same chat at once (a trip, a budget, a paper, a training plan…), half in Chinese and half in English, 50 conversations and 2,466 messages, each labelled in advance with the thing it belongs to. Below, the 40-conversation dev split replayed message by message through TheOne's own routing code with DeepSeek V4.1 Flash, thinking off as TheOne routes (messages even a careful human could not attribute are not scored):
+These are **historical results**. Routing inputs, card defaults and reference handling have changed. Current accuracy and cost require a new evaluation. InterleaveBench contains 50 simulated interleaved conversations with 2,466 messages. The table covers 40 development conversations.
 
 | Approach | Messages routed correctly |
 | --- | --- |
@@ -116,19 +119,7 @@ The conversations are model-written from a script and this version has no assist
 
 ## What's next
 
-For now, TheOne is being refined on DeepSeek Harness, whose background sessions, tools and compaction can be reused as they are: the right place to get "one chat for everything" solid first.
-
-In progress:
-
-- **Better routing**: fewer messages landing in another thing's topic, and looking at a burst of messages together while deciding each one separately.
-- **Confirmed facts shared between topics**: a budget, a date, where a file lives, kept current wherever you need it. It is experimental and will only be turned on by default once it passes its benchmark.
-
-Once it is stable, the next step goes beyond DSH:
-
-- **A standalone client**: one interface over different models and providers, opening straight into a single chat;
-- **or adapters for other platforms**: the same automatic topics, inside the chat tools you already use.
-
-Which comes first depends on what people need more. If you have a view, say so in [Issues](https://github.com/YunongDai2005/dsh-theone/issues) or by email at [theone@yulid.org](mailto:theone@yulid.org).
+Ongoing evaluation focuses on resuming work, borrowing specific details, and recovering from mistakes. We track missing information, unwanted transfers, clarification requests and the actual tool target. Share a redacted example in [Issues](https://github.com/YunongDai2005/dsh-theone/issues).
 
 ## Development
 

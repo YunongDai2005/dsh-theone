@@ -28,6 +28,37 @@ function answer(fixture: typeof fixtures[number], payload: any) {
 }
 const fingerprint = (requests: unknown[]) => createHash('sha256').update(JSON.stringify(requests)).digest('hex')
 
+test('first standalone question and explicit new chat do not need a classifier call', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'theone-empty-'))
+  const descriptorPath = join(root, 'contexts.json')
+  await writeFile(descriptorPath, '[]')
+  const model = new FixtureModel()
+  const app = await harness(root, model, { descriptorPath, routerMode: 'llm' })
+  try {
+    const ids = new Set<string>()
+    for (const [text, reason] of [
+      ['5 月 12 到 15 日去大理，预算六千。', 'empty-catalog'],
+      ['另开一件独立的事，松林美术馆的展柜验收。', 'explicit-new-topic'],
+    ]) {
+      const { input, end } = await ask(app.gateway, text)
+      assert.equal(end?.data.reason.kind, 'completed')
+      const route = app.ctx.theone.store.route(input.id)!
+      const receipt = app.ctx.theone.store.recentRoutes('test-gateway', 1)[0].receipt!
+      assert.equal(route.decision.action, 'CREATE')
+      assert.equal(route.decision.reason, reason)
+      assert.equal(receipt.calls, 0)
+      if (reason === 'empty-catalog') assert.equal(route.decision.title, '去大理')
+      assert.ok(route.decision.contextId)
+      ids.add(route.decision.contextId)
+    }
+    assert.equal(ids.size, 2)
+    assert.ok(!model.requests.some(r => r.system?.startsWith(ROUTING_PROMPT)))
+  } finally {
+    await app.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 for (const routingShadow of [false, true]) for (const fixture of fixtures) test(`product/replay parity: ${fixture.id} (shadow=${routingShadow})`, { timeout: 30000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-routing-parity-'))
   const descriptorPath = join(root, 'contexts.json')

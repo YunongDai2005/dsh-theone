@@ -2,7 +2,7 @@
 // Shared facts, measured: replay InterleaveBench v1 sessions and, at each probe, ask topic B about a
 // fact of topic A with five kinds of context. The facts strategy runs TheOne's own code from dist/:
 // extraction after every turn, candidates offered to routing, the router's imports, delivery checks
-// and version notices, and the briefing text the Worker would receive.
+// and the briefing text the Worker would receive.
 //
 //   single   the whole chat, every topic in one history (no routing at all)
 //   own      only topic B's history (routing without any sharing)
@@ -63,7 +63,8 @@ function valuesAt(timeline, thread, key, at) {
 
 /** One delivered line: does it carry the value as it stands, a superseded one, or a mere proposal? */
 export function deliveryVerdict(line, { titles, timeline, at }) {
-  const thread = titles.get(line.match(/【(.+?)】/)?.[1])
+  const name = line.match(/【(.+?)】/)?.[1]
+  const thread = titles.get(name) ?? ([...titles.values()].includes(name) ? name : undefined)
   const label = line.match(/【.+?】(.+?)(?: = |：)/)?.[1]?.trim()
   const value = (line.match(/ = (.+?)（第/) ?? line.match(/→ (.+?)（第/) ?? line.match(/重新确认为 (.+?)（第/))?.[1]
   if (value === undefined) return 'withdrawn'
@@ -145,11 +146,11 @@ export async function runSession(session, { client, strategies = STRATEGIES, rou
       if (withFacts) {
         const routed = await routeBoth(probe.question, chat, reader, probe.after, `${probe.id}`)
         delivery = factDelivery(store, SCOPE, reader, routed.imports, probe.id)
-        const briefing = buildBriefing(store, { context: store.contexts().find(context => context.id === reader), related: [], recent: [], notices: delivery.notices, facts: delivery.facts })
+        const briefing = buildBriefing({ facts: delivery.facts })
         notes.facts = briefing?.text ?? ''
         if (briefing) delivery.commit()
-        for (const line of [...delivery.notices, ...delivery.facts])
-          rows.push({ kind: 'delivery', session_id: id, probe: probe.id, at: probe.after, reader, notice: delivery.notices.includes(line), verdict: deliveryVerdict(line, { titles, timeline, at: probe.after }), line })
+        for (const line of delivery.facts)
+          rows.push({ kind: 'delivery', session_id: id, probe: probe.id, at: probe.after, reader, notice: false, verdict: deliveryVerdict(line, { titles, timeline, at: probe.after }), line })
       }
       const label = threads.get(probe.source).facts.find(fact => fact.key === probe.key)?.key ?? probe.key
       notes.oracle = `【${source.title}】${label}：${probe.gold ?? (zh ? '未确定' : 'undecided')}`

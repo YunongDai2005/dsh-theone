@@ -45,7 +45,7 @@ function world() {
       const payload = JSON.parse((options.messages[0] as unknown as { content: { text: string }[] }).content[0].text)
       payloads.push(payload)
       assert.ok(options.system.includes(FACTS_PROMPT), 'fact instructions stay fixed even when there are no offered facts')
-      const contextId = /qwen/i.test(payload.text) ? QWEN : /论文/.test(payload.text) ? THESIS : payload.currentId ?? QWEN
+      const contextId = /论文/.test(payload.text) ? THESIS : /qwen/i.test(payload.text) ? QWEN : payload.currentId ?? QWEN
       const imports = /预算|budget/i.test(payload.text) ? (payload.symbols ?? []).map((s: { id: string }) => s.id) : []
       yield* textResponse(JSON.stringify({ action: 'EXISTING', contextId, title: null, question: null, reason: 'named', historyIndependent: null, candidateIds: [], relatedIds: [], imports }))
       return
@@ -60,7 +60,7 @@ function world() {
 const record = (items: object[]) => async function* () { yield* toolCall('theone_record', { items }) }
 const say = (reply: string) => async function* () { yield* textResponse(reply) }
 
-test('confirmed facts reach other topics with evidence; proposals stay home; changes, withdrawals and lost permission are told, also on "go on"', { timeout: 60000 }, async () => {
+test('confirmed facts travel only upon request, with version checks and no automatic updates', { timeout: 60000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-facts-'))
   const { model, payloads, steps } = world()
   const app = await harness(root, model, { routerMode: 'llm', theoneConfig: { factLinks: true } })
@@ -87,36 +87,37 @@ test('confirmed facts reach other topics with evidence; proposals stay home; cha
 
     // 3. Another topic asks about the budget: the router is offered the confirmed fact only, imports it,
     //    and the thesis Worker receives exactly that line.
-    await ask(app.gateway, '论文里写一下预算')
+    await ask(app.gateway, '论文里用刚才的预算写一段')
     const offered = payloads.at(-1)!.symbols ?? []
     assert.deepEqual(offered.map(symbol => symbol.id), [budget.id])
-    assert.match(briefing(model.requests.at(-1)), /【Qwen \/ RX 9070 XT】预算 = 800（第 1 版，用户确认于 /)
+    assert.equal(offered[0].value, '', 'values never reach routing')
+    assert.match(briefing(model.requests.at(-1)), /预算 = 800（第 1 版，用户确认于 /)
     assert.deepEqual(store.dependencies(THESIS), [{ factId: budget.id, versionSeen: 1 }])
 
-    // 4. The budget changes elsewhere; the thesis hears it on a bare "go on" (fast path, no routing call).
+    // 4. The budget changes elsewhere. A bare continuation does not reimport it.
     const routed = payloads.length
     store.recordFact(QWEN, { factId: budget.id, label: '预算', kind: 'fact', value: '700', status: 'confirmed', evidence: { sessionId: 'elsewhere', seq: 1, speaker: 'user', quote: '改成 700' }, origin: 'worker' })
     await ask(app.gateway, '继续')
     assert.equal(payloads.length, routed, '"继续" stays put without a routing call')
-    assert.match(briefing(model.requests.at(-1)), /预算：800 → 700（第 2 版）/)
-    await ask(app.gateway, '继续')
-    assert.doesNotMatch(briefing(model.requests.at(-1)), /预算/, 'a change is told once')
-
+    assert.equal(briefing(model.requests.at(-1)), '')
+    assert.doesNotMatch(JSON.stringify(model.requests.at(-1)?.messages), /预算 = (700|800)/)
+    await ask(app.gateway, '论文里重新参考 Qwen 的预算')
+    assert.match(briefing(model.requests.at(-1)), /预算 = 700/)
     // 5. Withdrawn, then confirmed again.
     store.retractFact(QWEN, budget.id, { sessionId: 'elsewhere', seq: 2, speaker: 'user', quote: '预算还没定' }, 'worker')
-    await ask(app.gateway, '继续')
-    assert.match(briefing(model.requests.at(-1)), /预算：已撤回或目前没有确认的值/)
+    await ask(app.gateway, '论文想再参考 Qwen 的预算')
+    assert.equal(briefing(model.requests.at(-1)), '')
+    assert.doesNotMatch(JSON.stringify(model.requests.at(-1)?.messages), /预算 = (700|800)/)
     store.recordFact(QWEN, { factId: budget.id, label: '预算', kind: 'fact', value: '650', status: 'confirmed', evidence: { sessionId: 'elsewhere', seq: 3, speaker: 'user', quote: '定 650' }, origin: 'worker' })
-    await ask(app.gateway, '继续')
-    assert.match(briefing(model.requests.at(-1)), /预算：重新确认为 650/)
+    await ask(app.gateway, '论文再参考 Qwen 目前的预算')
+    assert.match(briefing(model.requests.at(-1)), /预算 = 650/)
 
-    // 6. The source stops sharing: only the name is told, never the value, and the dependency is dropped.
+    // 6. The source stops sharing. The historical delivery record is retained locally.
     store.setPrivate(QWEN, true)
     store.recordFact(QWEN, { factId: budget.id, label: '预算', kind: 'fact', value: '600', status: 'confirmed', evidence: { sessionId: 'elsewhere', seq: 4, speaker: 'user', quote: '定 600' }, origin: 'worker' })
     await ask(app.gateway, '继续')
-    assert.match(briefing(model.requests.at(-1)), /之前引用的「预算」不再可用/)
-    assert.doesNotMatch(briefing(model.requests.at(-1)), /600/)
-    assert.deepEqual(store.dependencies(THESIS), [])
+    assert.equal(briefing(model.requests.at(-1)), '')
+    assert.doesNotMatch(JSON.stringify(model.requests.at(-1)?.messages), /预算 = (600|650|700|800)/)
     // ...and it is no longer offered to routing either.
     await ask(app.gateway, '论文的预算部分')
     assert.equal(payloads.at(-1)!.symbols, undefined)
@@ -129,9 +130,9 @@ test('confirmed facts reach other topics with evidence; proposals stay home; cha
     assert.deepEqual(toolOutput(model.requests.at(-1)).facts, [])
     store.setManualLink(QWEN, THESIS, 0)
     steps.push(async function* () { yield* toolCall('theone_lookup', { query: '预算' }) }, say('查过了'))
-    await ask(app.gateway, '论文 再查一下')
+    await ask(app.gateway, '论文 参考 Qwen 的预算再查一下')
     assert.deepEqual(toolOutput(model.requests.at(-1)).facts.map((fact: { label: string; value: string }) => [fact.label, fact.value]), [['预算', '600']])
-    assert.equal(store.deliveries(THESIS).at(-1)?.via, 'lookup')
+    assert.ok(store.deliveries(THESIS).some(item => item.via === 'lookup'))
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
 })
 
@@ -178,22 +179,16 @@ test('secrets never reach storage or the router; notices and facts stay within t
     assert.ok(!JSON.stringify(payloads.at(-1)).includes(secret))
     assert.ok(!briefing(model.requests.at(-1)).includes(secret))
 
-    // Thirty facts the thesis used all change at once: the notice section stays within its budget,
-    // and the rest are told on the following turns rather than dropped.
+    // Prior deliveries must not turn into subscriptions.
     const many = Array.from({ length: 30 }, (_, n) => store.recordFact(QWEN, { label: `参数${n}`, kind: 'fact', value: `旧值${n}`.repeat(4), status: 'confirmed',
       evidence: { sessionId: 'x', seq: n, speaker: 'user', quote: `参数${n}` }, origin: 'worker' }).fact!)
     for (const fact of many) store.recordDelivery(THESIS, fact, 'route')
     for (const fact of many) store.recordFact(QWEN, { factId: fact.id, label: fact.label, kind: 'fact', value: `新值${fact.label}`.repeat(4), status: 'confirmed',
       evidence: { sessionId: 'x', seq: 100 + many.indexOf(fact), speaker: 'user', quote: '改' }, origin: 'worker' })
     await ask(app.gateway, '继续')
-    const section = briefing(model.requests.at(-1)).split('\n\n').find(part => part.startsWith('你之前用到的其他话题要点有变化'))!
-    assert.ok(section.length <= 600 + 40, `notice section is ${section.length} characters`)
-    let told = section.split('\n').length - 1
-    for (let turn = 0; turn < 10 && told < 30; turn++) {
-      await ask(app.gateway, '继续')
-      told += briefing(model.requests.at(-1)).split('\n').filter(line => line.includes('→')).length
-    }
-    assert.equal(told, 30)
+    assert.equal(briefing(model.requests.at(-1)), '')
+    assert.doesNotMatch(JSON.stringify(model.requests.at(-1)?.messages), /新值参数/)
+    assert.equal(store.dependencies(THESIS).filter(item => item.versionSeen === 1).length, 30)
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
 })
 

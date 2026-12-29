@@ -14,17 +14,7 @@ import { SessionVisibility, type OwnedSessions } from './client-session-visibili
 
 /** Where people can reach the maintainer, shown as quiet links in Topic workspaces. */
 const QQ_GROUP = '1080980184'
-/** Closing the getting-started card is remembered under this id, beside dismissed notices (see index.ts). */
-const ONBOARDING = 'theone-onboarding'
-/** Finishing or putting off the full-window setup is remembered the same way; the id matches index.ts. */
-const SETUP = 'theone-setup-1'
-/** The setup's "what's new" pages on their own, for someone who has been through it; the id matches index.ts. */
-const NEWS = 'theone-news-cluster'
-/** Remembers in this window that the news was put off once (its id), so it comes back one more time, not forever. */
-const NEWS_LATER = 'dsh-theone-news-later'
 const SETTINGS_REVISION = 'dsh-theone-settings-revision'
-/** Main chat's first turn is TheOne's greeting; the getting-started card follows it. */
-const FIRST_TURN = 1
 const FEEDBACK_EMAIL = 'theone@yulid.org'
 /** What TheOne writes into a topic made by hand until it has history; not worth showing. */
 const PLACEHOLDERS = new Set(['等待首次执行', '新话题，尚无历史摘要。'])
@@ -32,7 +22,7 @@ const GITHUB_URL = 'https://github.com/YunongDai2005/dsh-theone'
 /** An icon-only control's description, shown on hover and used as its accessible name (see the [data-tip] styles). */
 const tip = (text: string) => ({ 'data-tip': text, 'aria-label': text })
 import type { MainPanelId, PanelInfo } from '@deepseek-ai/dsh-client-ui-layout/client'
-import type { CatalogContext, CatalogSessions, CatalogSnapshot, CatalogStatus, LinkageSnapshot, TopicGroup } from './catalog-types.ts'
+import type { CatalogContext, CatalogSessions, CatalogSnapshot, LinkageSnapshot, TopicGroup } from './catalog-types.ts'
 import type { RouteView } from './types.ts'
 import type { UpdateStatus } from './update.ts'
 import type { Notice } from './notices.ts'
@@ -521,6 +511,9 @@ export function apply(ctx: Context) {
   function SidebarEntry({size}: PropsRuntime<'sidebar.panellist'>) {
     const t = useText()
     const marker = useRef<HTMLSpanElement>(null)
+    const [showTopics, setShowTopics] = useState(() => {
+      try { return localStorage.getItem('theone-show-topics') === 'yes' } catch { return false }
+    })
     const pending = useSyncExternalStore(subscribeUpdate, () => !!update?.available && !update.state)
     const id = useSyncExternalStore(navigation.subscribe,navigation.getSnapshot)
     const sessions = useSyncExternalStore<SessionListState>(ctx.sessions.list.subscribe,ctx.sessions.list.getSnapshot)
@@ -544,7 +537,12 @@ export function apply(ctx: Context) {
         if (event.key === 'Escape' || event.key === 'Tab') {
           event.preventDefault(); close(); button.focus()
         } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
-          event.preventDefault(); menu?.querySelector('button')?.focus()
+          event.preventDefault()
+          const items = Array.from(menu?.querySelectorAll('button') ?? [])
+          const at = items.findIndex(item => item === document.activeElement)
+          const index = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+            : (at + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+          items[index]?.focus()
         }
       }
       const open = (x: number, y: number) => {
@@ -556,7 +554,26 @@ export function apply(ctx: Context) {
         const item = document.createElement('button')
         item.type = 'button'; item.setAttribute('role', 'menuitem'); item.textContent = t('settings.menu')
         item.addEventListener('click', () => { close(); openSettings() })
-        menu.append(item); document.body.append(menu)
+        const setup = document.createElement('button')
+        setup.type = 'button'; setup.setAttribute('role', 'menuitem'); setup.textContent = t('setup.label')
+        setup.addEventListener('click', () => {
+          close()
+          void openSetup({ t: key => t(key as TheOneLocaleKey), cellFrame, signal: lifetime.signal,
+            onClose: () => { if (button.isConnected) button.focus() } })
+        })
+        const topics = document.createElement('button')
+        topics.type = 'button'; topics.setAttribute('role', 'menuitem'); topics.textContent = t('catalog.title')
+        topics.addEventListener('click', () => { close(); ctx.layout.selectPanel(catalogPanelId) })
+        const bubbles = document.createElement('button')
+        bubbles.type = 'button'; bubbles.setAttribute('role', 'menuitem')
+        bubbles.textContent = t(showTopics ? 'gateway.hideTopics' : 'gateway.showTopics')
+        bubbles.addEventListener('click', () => {
+          close()
+          try { localStorage.setItem('theone-show-topics', showTopics ? 'no' : 'yes') } catch { /* Per mount only. */ }
+          setShowTopics(!showTopics)
+          button.focus()
+        })
+        menu.append(item, setup, topics, bubbles); document.body.append(menu)
         const bounds = menu.getBoundingClientRect()
         menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - bounds.width - 8))}px`
         menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - bounds.height - 8))}px`
@@ -581,7 +598,7 @@ export function apply(ctx: Context) {
       button.addEventListener('contextmenu', contextmenu)
       button.addEventListener('keydown', keyboard)
       return () => { close(); button.removeEventListener('contextmenu', contextmenu); button.removeEventListener('keydown', keyboard) }
-    }, [size])
+    }, [size, showTopics])
     useEffect(() => {
       const button = marker.current?.closest('button')
       if (!button || !active) return
@@ -605,11 +622,11 @@ export function apply(ctx: Context) {
         button.style.removeProperty('--one-pointer-y')
       }
     }, [active, size])
-    // The topic cluster hangs under the card; while it holds topics it stands in for the Topic workspaces row.
+    // Only subscribe to topic updates after the user enables the optional view.
     const foam = useRef<ReturnType<typeof mountFoamHost>>(undefined)
     useEffect(() => {
       const button = marker.current?.closest('button')
-      if (!button) return
+      if (!button || !showTopics) return
       const host = foam.current = mountFoamHost({
         button, signal: lifetime.signal, rail: size !== 16,
         text: (key, vars) => t(`foam.${key}` as TheOneLocaleKey, vars),
@@ -624,7 +641,7 @@ export function apply(ctx: Context) {
         onTopics: count => { document.documentElement.toggleAttribute('data-theone-foam', count > 0) },
       })
       return () => { host.destroy(); foam.current = undefined; document.documentElement.removeAttribute('data-theone-foam') }
-    }, [])
+    }, [showTopics])
     useEffect(() => { foam.current?.setRail(size !== 16) }, [size])
     return h('span',{ref:marker,className:'theone-nav',translate:'no','data-wide':size === 16,'data-active':active},
       h('span',{className:'theone-symbol-wrap'},symbol(active ? 'active' : 'idle', spooky),size !== 16 && pending ? h('span',{className:'theone-update-dot','aria-hidden':true}) : null),
@@ -758,88 +775,32 @@ export function apply(ctx: Context) {
       h('span', { className: 'theone-bg-chevron', 'aria-hidden': true }, saving ? '…' : icon('chevron', 12)))
   }
 
-  /** Notices from TheOne's maintainer, shared by the dialog and the strip under the main chat input. */
+  /** Only the settings view reads notices. */
   let notices: Notice[] = []
   const noticeListeners = new Set<() => void>()
   const setNotices = (value: Notice[]) => { notices = value; for (const listener of noticeListeners) listener() }
   const subscribeNotices = (listener: () => void) => { noticeListeners.add(listener); return () => { noticeListeners.delete(listener) } }
   const localized = (value: { zh?: string; en?: string }) => localeSnapshot().active.startsWith('zh') ? value.zh ?? value.en ?? '' : value.en ?? value.zh ?? ''
-  const shownDialogs = new Set<string>()
   const dismissNotice = (id: string) => {
     setNotices(notices.filter(notice => notice.id !== id))
     void fetch('/api/theone/notices', { method: 'POST', signal: lifetime.signal, cache: 'no-store', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ dismiss: id }) }).catch(() => {})
   }
-  /** An important notice opens once as a dialog; closing it dismisses it. */
-  function openNoticeDialog(notice: Notice) {
-    shownDialogs.add(notice.id)
-    const backdrop = document.createElement('div')
-    backdrop.className = 'theone-dialog-backdrop'; backdrop.setAttribute('translate', 'no')
-    const card = document.createElement('div')
-    card.className = 'theone-dialog'; card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true')
-    const title = document.createElement('h2'); title.id = 'theone-notice-title'; title.textContent = localized(notice.title); card.setAttribute('aria-labelledby', title.id)
-    const body = document.createElement('p'); body.className = 'theone-dialog-body'; body.textContent = localized(notice.body)
-    const footer = document.createElement('div'); footer.className = 'theone-dialog-actions'
-    const close = () => { backdrop.remove(); document.removeEventListener('keydown', keydown, true); dismissNotice(notice.id) }
-    const keydown = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); close() } }
-    if (notice.link) {
-      const more = document.createElement('button'); more.type = 'button'; more.textContent = t('notice.more')
-      more.addEventListener('click', () => { window.open(notice.link, '_blank', 'noopener'); close() }); footer.append(more)
-    }
-    const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'theone-dialog-primary'; ok.textContent = t('notice.ok')
-    ok.addEventListener('click', close); footer.append(ok)
-    card.append(title, body, footer); backdrop.append(card)
-    document.addEventListener('keydown', keydown, true)
-    document.body.append(backdrop); ok.focus()
-  }
-  /** Whether the getting-started card is still wanted; it comes with the notices and is closed the same way. */
-  let onboarding = false, setupShown = false
   const readNotices = async () => {
     try {
       const response = await fetch('/api/theone/notices', { signal: lifetime.signal, cache: 'no-store' })
       if (!response.ok) return
-      const value = (await response.json()) as { notices: Notice[]; onboarding?: boolean; setup?: boolean; news?: boolean }
-      onboarding = value.onboarding === true
+      const value = (await response.json()) as { notices: Notice[] }
       setNotices(value.notices)
-      // The full-window setup comes first and supersedes the getting-started card; notices wait for the next read. Its
-      // tour shows what changed too, so the news is retired only if that tour was reached; put off at the welcome, the
-      // news alone comes next time.
-      if (value.setup === true && !setupShown) {
-        setupShown = true
-        void openSetup({ t: key => t(key as TheOneLocaleKey), cellFrame, signal: lifetime.signal,
-          onClose: ({ sawNews }) => { dismissNotice(SETUP); if (sawNews) dismissNotice(NEWS); if (onboarding) { onboarding = false; dismissNotice(ONBOARDING) } } })
-        return
-      }
-      // Someone who has been through the setup sees only what changed after an update that brings news. Seen to the end
-      // retires it; put off ("later", Escape) it comes back at the next start, once, then retires either way.
-      if (value.news === true && !setupShown) {
-        setupShown = true
-        void openSetup({ t: key => t(key as TheOneLocaleKey), cellFrame, signal: lifetime.signal, newsOnly: true, onClose: ({ finished, sawNews }) => {
-          let putOffBefore = false
-          try { putOffBefore = localStorage.getItem(NEWS_LATER) === NEWS } catch { /* No storage: treat as the first time. */ }
-          if (finished || sawNews || putOffBefore) { dismissNotice(NEWS); return }
-          try { localStorage.setItem(NEWS_LATER, NEWS) } catch { dismissNotice(NEWS) }
-        } })
-        return
-      }
-      const important = notices.find(notice => notice.level === 'important' && !shownDialogs.has(notice.id))
-      if (important && !document.querySelector('.theone-dialog-backdrop')) openNoticeDialog(important)
     } catch { /* No notices when offline. */ }
   }
-  ctx.effect(() => {
-    void readNotices()
-    // As often as TheOne reads the notice file, so a newly published notice appears within the hour.
-    const timer = setInterval(() => { void readNotices() }, 1800000)
-    return () => clearInterval(timer)
-  })
-
-  /** Ordinary notices: one quiet line under the main chat input while TheOne is selected. */
-  function NoticeStrip({ directory }: { directory: DirectoryStore }) {
+  /** Optional announcements stay inside settings, never over a chat. */
+  function NoticeStrip() {
     const t = useText()
-    const state = useSyncExternalStore(listener => directory.subscribe(listener), () => directory.getSnapshot())
+    useEffect(() => { void readNotices() }, [])
     const list = useSyncExternalStore(subscribeNotices, () => notices)
-    const notice = list.find(item => item.level === 'info')
-    if ((state.pending ?? state.current)?.provider !== 'theone' || !notice) return null
+    const notice = list.find(item => item.level === 'important') ?? list[0]
+    if (!notice) return null
     const title = localized(notice.title), body = localized(notice.body)
     return h('div', { className: 'theone-notice', role: 'status', translate: 'no' },
       h('span', { className: 'theone-notice-tag', title: t('notice.label'), 'aria-label': t('notice.label'), role: 'img' }, icon('notice', 14)),
@@ -849,52 +810,11 @@ export function apply(ctx: Context) {
       h('button', { type: 'button', className: 'theone-notice-close', 'aria-label': t('notice.close'), title: t('notice.close'), onClick: () => dismissNotice(notice.id) }, icon('close', 14)))
   }
 
-  /**
-   * The getting-started card, right under main chat's first reply: what to do first, each one button
-   * away. It shows until closed, for new users and for those who came from an earlier version alike.
-   */
-  function OnboardingCard({ directory, turn }: { directory: DirectoryStore; turn: { turn: number; status: string } }) {
-    const t = useText()
-    const state = useSyncExternalStore(listener => directory.subscribe(listener), () => directory.getSnapshot())
-    useSyncExternalStore(subscribeNotices, () => notices)
-    const [consent, setConsent] = useState<CatalogStatus['consent']>()
-    const [copied, setCopied] = useState(false)
-    const welcome = turn.turn === FIRST_TURN && (state.pending ?? state.current)?.provider === 'theone'
-    const shown = onboarding && welcome && turn.status === 'closed'
-    useEffect(() => {
-      if (!shown) return
-      void fetch('/api/theone/catalog', { signal: lifetime.signal, cache: 'no-store' })
-        .then(response => response.ok ? response.json() as Promise<CatalogSnapshot> : undefined)
-        .then(value => { if (value) setConsent(value.status.consent) }, () => {})
-    }, [shown])
-    // Marks main chat's greeting so the styles can give its "TheOne" the brand glow, with or without the card.
-    const mark = welcome ? h('span', { className: 'theone-welcome-mark', hidden: true }) : null
-    if (!shown) return mark
-    const close = () => { onboarding = false; dismissNotice(ONBOARDING) }
-    const sorted = consent === 'granted'
-    const chip = (glyph: keyof typeof ICONS, label: string, hint: string, action: () => void, primary = false) =>
-      h('button', { type: 'button', className: 'theone-start-chip', 'data-primary': primary, title: hint, onClick: action }, icon(glyph, 14), label)
-    // The group, the author and the project are icons; what they are shows on hover (and after copying, what happened).
-    // Quiet suggestions in the host's own manner, like the actions under a reply; only the first step wears TheOne's tint.
-    return h(Fragment, null, mark, h('div', { className: 'theone-start', role: 'group', 'aria-label': t('start.title'), translate: 'no' },
-      chip('grid', t(sorted ? 'start.topicsTitle' : 'start.sortTitle'), t(sorted ? 'start.topicsBody' : 'start.sortBody'), () => ctx.layout.selectPanel(catalogPanelId), true),
-      h('button', { type: 'button', className: 'theone-start-chip theone-start-icon', 'data-copied': copied, ...tip(t(copied ? 'start.groupCopied' : 'start.groupTip')), onClick: () => {
-        void navigator.clipboard?.writeText(QQ_GROUP).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2400) }, () => {})
-      } }, icon('users', 15)),
-      h(EmailLink, { className: 'theone-start-chip theone-start-icon', size: 15 }),
-      h('a', { className: 'theone-start-chip theone-start-icon', href: GITHUB_URL, target: '_blank', rel: 'noopener', ...tip(t('catalog.github')) }, icon('github', 15)),
-      h('button', { type: 'button', className: 'theone-start-close', ...tip(t('start.close')), onClick: close }, icon('close', 12))))
-  }
-
   // Beside main chat's model button, only while TheOne is the selected model.
   ctx.inject(['slots', 'modelDirectories'], scope => {
     const slots = scope.slots as unknown as { inject(name: string, factory: () => () => void): void; register(options: Record<string, unknown>, component: unknown): () => void }
     slots.inject('conversation.input.right', () => slots.register({ name: 'conversation.input.right', id: 'theone.background-model', order: 100,
       inject: (sessionId: SessionId) => ({ directory: scope.modelDirectories.directoryFor(sessionId).store }) }, BackgroundModel))
-    slots.inject('conversation.composer.dock', () => slots.register({ name: 'conversation.composer.dock', id: 'theone.notice', order: 100,
-      inject: (sessionId: SessionId) => ({ directory: scope.modelDirectories.directoryFor(sessionId).store }) }, NoticeStrip))
-    slots.inject('conversation.chat.turnTail', () => slots.register({ name: 'conversation.chat.turnTail', id: 'theone.onboarding', order: 10,
-      inject: (sessionId: SessionId) => ({ directory: scope.modelDirectories.directoryFor(sessionId).store }) }, OnboardingCard))
   })
 
   function GatewayPanel() {
@@ -1244,6 +1164,7 @@ export function apply(ctx: Context) {
     }
     return h('section', { className: 'theone-settings', translate: 'no' },
       h(UpdateSection),
+      snapshot?.values.notices && h(NoticeStrip),
       h(RemoteApps),
       !snapshot && !error ? h('p', { role: 'status' }, t('settings.loading')) : null,
       error ? h('p', { role: 'alert' }, t('settings.error'), ' ', h('button', { type: 'button', onClick: () => setAttempt(n => n + 1) }, t('retry'))) : null,
@@ -1920,10 +1841,6 @@ export function apply(ctx: Context) {
     }).catch(() => {})
   ctx.slots.inject('sidebar.panellist', () => [
     ctx.slots.register({name:'sidebar.panellist',id:panelId,order:-1000,label:()=>t('gateway.title')},SidebarEntry),
-    ctx.slots.register({name:'sidebar.panellist',id:catalogPanelId,order:-999,label:()=>t('catalog.title')}, ({size}: PropsRuntime<'sidebar.panellist'>) => {
-      const t = useText()
-      return h('span',{className:'theone-catalog-entry theone-workspace-entry',translate:'no'},icon('grid',16),size === 16 ? h('span',null,t('catalog.title')) : null)
-    }),
   ])
 }
 
@@ -1972,23 +1889,9 @@ button:has(.theone-nav[data-wide=true])>span:has(.theone-nav){flex:1;min-width:0
 .theone-feedback-preview{margin:0 0 10px;font-size:13px}
 .theone-feedback-preview summary{cursor:pointer;color:var(--dsw-alias-label-secondary,#a0a0a6)}
 .theone-feedback-preview pre{max-height:220px;overflow:auto;margin:6px 0 0;padding:8px 10px;border-radius:9px;background:#0000001f;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
-.theone-start{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:2px 0 10px}
-.theone-start-chip{box-sizing:border-box;text-decoration:none;display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border:.5px solid var(--dsw-alias-border-l2,#ffffff24);border-radius:999px;corner-shape:round;background:transparent;color:var(--dsw-alias-label-secondary,#a0a0a6);font:inherit;font-size:13px;line-height:18px;white-space:nowrap;cursor:pointer;transition:background 140ms ease,color 140ms ease,border-color 140ms ease}
-.theone-start-chip .theone-icon{opacity:.75}
-.theone-start-chip[data-primary=true]{color:var(--one-accent);border-color:var(--one-line);background:var(--one-tint)}
-.theone-start-chip[data-primary=true] .theone-icon{opacity:1}
-.theone-start-chip[data-primary=true]:hover{color:var(--one-accent);border-color:color-mix(in srgb,var(--one-accent) 40%,var(--one-line));background:var(--one-tint)}
-.theone-start-chip:not([data-primary=true]):hover{background:var(--dsw-alias-interactive-bg-hover,#ffffff0f);color:var(--dsw-alias-label-primary,inherit);border-color:var(--dsw-alias-border-l3,#ffffff38)}
-.theone-start-chip:focus-visible,.theone-start-close:focus-visible{outline:2px solid var(--dsw-focus-ring-color,#4176e6);outline-offset:2px}
-.theone-start-close{display:grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:none;color:var(--dsw-alias-label-tertiary,#6f6f76);cursor:pointer;opacity:0;transition:opacity 140ms ease}
-.theone-start:hover .theone-start-close,.theone-start-close:focus-visible{opacity:1}
-.theone-start-close:hover{color:var(--dsw-alias-label-secondary,#a0a0a6)}
-.theone-start-icon{position:relative;width:30px;padding:0;justify-content:center}
-.theone-start-close{position:relative}
-:is(.theone-start,.theone-catalog) [data-tip]::after{content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 6px);z-index:5;padding:4px 8px;border:.5px solid var(--dsw-alias-border-l2,#ffffff24);border-radius:6px;background:var(--dsw-specific-sidebar-fill,#232326);box-shadow:0 4px 14px #0003;color:var(--dsw-alias-label-primary,#e8e8ea);font-size:12px;line-height:18px;font-weight:400;white-space:nowrap;pointer-events:none;opacity:0;transform:translate(-50%,2px);transition:opacity 120ms ease,transform 120ms ease}
-:is(.theone-start,.theone-catalog) :is([data-tip]:hover,[data-tip]:focus-visible,[data-copied=true])::after{opacity:1;transform:translate(-50%,0)}
-.theone-start-icon[data-copied=true]{color:var(--one-accent);border-color:var(--one-line)}
-@media(prefers-reduced-motion:reduce){.theone-start-chip,.theone-start-close,[data-tip]::after{transition:none}}
+.theone-catalog [data-tip]::after{content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 6px);z-index:5;padding:4px 8px;border:.5px solid var(--dsw-alias-border-l2,#ffffff24);border-radius:6px;background:var(--dsw-specific-sidebar-fill,#232326);box-shadow:0 4px 14px #0003;color:var(--dsw-alias-label-primary,#e8e8ea);font-size:12px;line-height:18px;font-weight:400;white-space:nowrap;pointer-events:none;opacity:0;transform:translate(-50%,2px);transition:opacity 120ms ease,transform 120ms ease}
+.theone-catalog :is([data-tip]:hover,[data-tip]:focus-visible,[data-copied=true])::after{opacity:1;transform:translate(-50%,0)}
+@media(prefers-reduced-motion:reduce){[data-tip]::after{transition:none}}
 .theone-notice{display:flex;align-items:center;gap:8px;margin:6px 4px 0;padding:6px 8px 6px 10px;border:1px solid var(--dsw-alias-border-l2,#ffffff1f);border-radius:10px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,#a0a0a6);min-width:0}
 .theone-notice-tag{flex:none;display:inline-flex;padding:3px;border-radius:6px;background:var(--one-tint);box-shadow:inset 0 0 0 .5px var(--one-line);color:var(--one-accent)}
 .theone-notice-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2015,8 +1918,7 @@ const catalogCss = `
 button:has(.theone-catalog-entry)>span:not(:has(.theone-catalog-entry)){display:none}
 body{--one-accent:#a75b1e;--one-tint:#fff5ec;--one-line:#eed3bb;--one-soft:#a75b1e14;--one-halo:#ff780066}
 body[data-ds-dark-theme]{--one-accent:#93c8f3;--one-tint:#1d2a37;--one-line:#344d64;--one-soft:#93c8f31a;--one-halo:#80caff80}
-/* The brand word in main chat's greeting: TheOne's colour with the same soft halo as the main chat entry. */
-[data-slot="conversation.chat.flow"]:has(.theone-welcome-mark)>[data-chat-turn="1"][data-chat-flow-kind="assistant-step"] strong{color:var(--one-accent);font-weight:600;text-shadow:0 0 10px var(--one-halo),0 0 22px var(--one-halo)}
+
 .theone-catalog{--t-fg:var(--dsw-alias-label-primary,#18181b);--t-muted:var(--dsw-alias-label-secondary,#5c6370);--t-subtle:var(--dsw-alias-label-tertiary,var(--t-muted));--t-caption:var(--dsw-alias-label-caption,#9aa0aa);--t-rule:var(--dsw-alias-border-l2,#0000001a);--t-line:var(--dsw-alias-border-l3,#0000001f);--t-hover:var(--dsw-alias-interactive-bg-hover,#26314810);--t-base:var(--dsw-alias-bg-base,#fff);--t-fill:var(--dsw-alias-bg-module-platform,#f2f3f5);--t-card:var(--dsw-alias-settings-card-fill,var(--t-base));--t-accent:var(--one-accent);--t-warn:var(--dsw-alias-state-error-primary,#d9480f);
   container-type:inline-size;box-sizing:border-box;display:flex;flex-direction:column;height:100%;overflow:auto;padding:0 clamp(24px,4vw,48px) 24px;color:var(--t-fg);font-family:var(--dsw-font-family,inherit);font-size:14px;line-height:22px}
 .theone-catalog>*{flex:none;box-sizing:border-box;width:100%;max-width:960px;margin-left:auto;margin-right:auto}

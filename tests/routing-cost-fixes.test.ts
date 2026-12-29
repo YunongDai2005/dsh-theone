@@ -11,6 +11,15 @@ const contexts = [
 const input = { text: 'Continue the research plan', contexts }
 const create = { action: 'CREATE', title: 'Research', reason: '  Model explanation  ' }
 
+test('a repeated title cannot silently open another person’s work', () => {
+  for (const text of ['Prepare another research plan for Sam', '给爸妈也做一份 Research', '继续写一份独立的 research 计划']) {
+    const result = validateRoutingDecision(create, { ...input, currentId: A, text })
+    assert.equal(result.action, 'CREATE')
+    assert.equal(result.contextId, undefined)
+    assert.equal(result.title, 'Research (2)')
+  }
+})
+
 for (const [currentId, action] of [[undefined, 'MOUNT'], [A, 'KEEP'], [B, 'SWAP']] as const) {
   test(`a CREATE naming one existing topic becomes ${action}`, () => {
     assert.deepEqual(validateRoutingDecision(create, { ...input, currentId }),

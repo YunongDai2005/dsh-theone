@@ -8,7 +8,7 @@ import { SessionId } from '@deepseek-ai/dsh-session'
 import { HostConnectionService } from '@deepseek-ai/dsh-client-connection'
 import { ContextStore, WHOLE_SESSION } from '../src/store.ts'
 import { ROUTING_PROMPT, routingPayload } from '../src/llm-router.ts'
-import { spokenCorrection, topicTerms } from '../src/routing-policy.ts'
+import { spokenCorrection, topicTerms, directCorrection } from '../src/routing-policy.ts'
 import type { RouteView } from '../src/types.ts'
 import { harness, ask, FixtureModel, textResponse, peered } from './harness.ts'
 
@@ -94,7 +94,7 @@ test('the directory lists routes, moves a misrouted message, and the classifier 
     assert.equal(((await moved.json()) as { routes: RouteView[] }).routes[0].correctedTo, 'ctx_thesis')
     assert.equal(app.ctx.theone.store.current('test-gateway'), 'ctx_thesis')
     await ask(app.gateway, '把消融表格再整理一下')
-    assert.deepEqual(payloads.at(-1)!.corrections, [{ text: 'Qwen 的消融表格', rightId: 'ctx_thesis', wrongId: 'ctx_qwen_9070xt' }])
+    assert.deepEqual(payloads.at(-1)!.corrections, [{ text: '消融表格', rightId: 'ctx_thesis', wrongId: 'ctx_qwen_9070xt' }])
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
 })
 
@@ -171,4 +171,39 @@ test('a deleted topic is not extracted again from the same conversation', () => 
     assert.equal(store.contexts().length, 0)
     assert.equal(store.dismissedTurn('session-a', 1), 'f1')
   } finally { store.close() }
+})
+
+test('a natural correction needs one other matching object and never guesses with three stores', () => {
+  const topics = ['书店首页', '咖啡店首页', '书店第二页'].map((title, id) => ({
+    title, id:String(id), entities: [], keywords: [], summary: '', lastState:''
+  }))
+  const previous = {id:'m1',text:'首页换成深蓝色',contextId:'1'}
+  for (const hint of ['我说的是另一家店', '不对，我指的是书店。']) {
+    assert.equal(directCorrection(hint, previous, topics.slice(0,2))?.contextId, '0')
+    assert.equal(directCorrection(hint, previous, topics), undefined)
+  }
+  assert.equal(directCorrection('我说的是深蓝色', previous, topics), undefined)
+  assert.equal(directCorrection('我指的是咖啡店首页', previous, topics), undefined)
+  assert.equal(directCorrection('这句单独聊，写一段新内容', previous, topics), undefined)
+})
+
+test('这句单独聊 puts only the previous question into a clean conversation', { timeout: 30000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'theone-single-correction-'))
+  const app = await harness(root)
+  try {
+    await ask(app.gateway, 'Qwen 旧版 LM-734552')
+    const prior = await ask(app.gateway, 'Qwen 有什么特点？')
+    const fixed = await ask(app.gateway, '这句单独聊')
+    const decision = app.ctx.theone.store.route(fixed.input.id)!.decision
+    assert.equal(decision.correctionOf, prior.input.id)
+    assert.equal(decision.action, 'CREATE')
+    assert.match(lastUserText(app.model), /Qwen 有什么特点/)
+    assert.doesNotMatch(JSON.stringify(app.model.requests.at(-1)?.messages), /734552/)
+    const store = app.ctx.theone.store
+    assert.equal(store.recentRoutes('test-gateway').find(r => r.messageId === prior.input.id)?.correctedTo, decision.contextId)
+    assert.deepEqual(store.corrections('test-gateway'), [], 'a one-off clean start is not a permanent example')
+    assert.equal(store.learnedTerms().get(decision.contextId!), undefined)
+    store.correctRoute(prior.input.id, decision.contextId!)
+    assert.equal(store.corrections('test-gateway').length, 1, 'a later explicit assignment can teach the route')
+  } finally { await app.close(); await rm(root,{recursive:true,force:true}) }
 })
