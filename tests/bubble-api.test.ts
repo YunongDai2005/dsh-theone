@@ -130,7 +130,7 @@ test('bubbles GET is read-only, uses coherent snapshot/event cursors and observe
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
 })
 
-test('mount learning emits only a hint and explicit correction and undo retain their meaning', { timeout: 15000 }, async () => {
+test('navigation emits no correction hint and explicit correction and undo retain their meaning', { timeout: 15000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-bubble-hint-')), app = await harness(root)
   try {
     const { ask } = await import('./harness.ts')
@@ -143,7 +143,7 @@ test('mount learning emits only a hint and explicit correction and undo retain t
     let cursor = head.snapshot.cursor
     const hint = app.ctx.theone.bubbles.read({ gatewayId: app.gateway.id, epoch: cursor.epoch, since: cursor.version, after: cursor.seq })
     assert.equal(hint.kind, 'update'); if (hint.kind !== 'update') return
-    assert.ok(hint.events.some(e => e.type === 'route.hint'))
+    assert.equal(hint.events.some(e => e.type === 'route.hint'), false)
     assert.equal(hint.events.some(e => e.type === 'route.moved'), false)
     cursor = hint.snapshot.cursor
     assert.equal((await post('routes', { messageId: first.input.id, contextId: 'ctx_thesis' })).status, 200)

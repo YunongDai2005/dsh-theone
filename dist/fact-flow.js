@@ -7,7 +7,7 @@ export function factCandidates(store, scope, text, _recent, currentId) {
         return [];
     // A topic whose conversations are gone or archived offers nothing (see HistoryCatalog.reconcile).
     const hidden = store.hiddenReasons();
-    const titles = new Map(store.contexts().filter(context => !hidden.has(context.id)).map(context => [context.id, context.title]));
+    const titles = new Map(store.contexts().filter(context => !hidden.has(context.id)).map(context => [context.id, context.localTitle ? '…' : context.title]));
     const related = new Map(currentId ? relatedTopics(store, currentId, scope, 10).map(topic => [topic.id, topic.score]) : []);
     // The current topic's own facts are candidates too: the message may be moving elsewhere with them.
     // A first filter for the topic in view; delivery checks again against the topic finally chosen.

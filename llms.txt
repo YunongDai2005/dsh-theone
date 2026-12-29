@@ -18,18 +18,19 @@ Not needed for someone who only works on one thing at a time and has few session
 
 - On a new installation, open main chat and start typing. Right-click the sidebar entry to open topic workspaces or show bubbles. Organizing earlier chats is opt-in.
 - TheOne uses the model selected in DSH. The local catalog holds topics and progress. The configured model provider receives the current request and routing cues for classification, and the selected session's context, requested references and tool results when answering.
-- Supports DSH 0.4.0-rc.1, 0.3.0-rc.5 and the 0.2 line from 0.2.0-rc.2. The DSH 0.4.0-rc.1 CLI requires Node.js ^24.22.3 or >=26.13.1. UI in English and Simplified Chinese.
+- Supports DSH 0.4.0-rc.2, 0.4.0-rc.1, 0.3.0-rc.5 and the 0.2 line from 0.2.0-rc.2. The DSH 0.4.0-rc.2 CLI requires Node.js ^24.22.3 or >=26.13.1. UI in English and Simplified Chinese.
 
 ## How routing works
 
-- Clear first questions, explicit replies and follow-ups may skip classification. Other requests may require classification and a second look. Usage depends on the model and the conversation.
-- Follow-ups can refer to the last visible reply. "Continue" can return to the work interrupted by a side question.
+- With an empty catalog, the default router uses the selected model to name the first subject. Direct replies and clear follow-ups can skip classification. Other requests may require classification and a second look. Usage depends on the model and the conversation.
+- Ask a side question and follow up on it. An edit like "Make the last paragraph less formal" can return to a draft without a command.
+- The configured DSH model can route fragments and corrections across languages using word overlap with the current request and the structure of recent visible results. A promised upload can find its earlier request by file type. Model support varies. The UI and some local shortcuts and field extraction rules are English and Chinese.
 - A switch alone keeps the histories separate. A request such as "use those dates in a leave request" borrows the dates for that turn. You can continue editing the resulting draft.
 - Correct a destination with "I meant the other shop" if there is one other matching shop, or say "keep that separate". Correcting a message does not automatically repeat or undo actions.
 
 ## Historical benchmark
 
-The 0.3.38 scores below predate changes in 0.6.0 to routing inputs and defaults. See the README for a separate, small end-to-end timing comparison with 0.5.0.
+The 0.3.38 scores below predate changes in 0.6.0 and 0.6.1. See the README for the small, separate comparisons of the later versions.
 
 InterleaveBench (public, in `eval/`): 50 model-generated conversations, 2,466 messages, one person pushing 3–5 matters forward in one chat, half Chinese, half English. Measured with TheOne 0.3.38 routing code and DeepSeek V4.1 Flash on the 40-conversation dev set, starting with no topics: 96.3% of messages routed to the right topic (97.1% on the 10 held-out conversations). Baselines: everything in one session 44.5%, BM25 keyword retrieval 39.9%, new topic per message 9.8%.
 

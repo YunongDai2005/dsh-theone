@@ -32,34 +32,50 @@ export function referencesHistory(text: string): boolean {
  * missing model and an unclear "wrong topic" (a correction the user started) still ask.
  */
 export function settleUnclear(decision: Decision, text: string, contexts: readonly ContextDescriptor[], currentId?: string): Decision {
-  if (decision.action !== 'CLARIFY' || decision.reason === 'ROUTER_MODEL_MISSING' || decision.reason === 'correction-unclear') return decision
+  if (decision.action !== 'CLARIFY' || decision.missingHistory || decision.reason === 'ROUTER_MODEL_MISSING' || decision.reason === 'correction-unclear') return decision
   const known = (id?: string): id is string => !!id && contexts.some(context => context.id === id)
   const candidates = [...new Set(decision.relatedIds ?? [])].filter(known)
   const chosen = currentId && candidates.includes(currentId) ? currentId : candidates[0] ?? (known(currentId) ? currentId : undefined)
-  const confirmation = decision.needsTargetConfirmation ? { needsTargetConfirmation: true } : {}
+  const confirmation = { ...(decision.needsTargetConfirmation ? { needsTargetConfirmation: true } : {}),
+    ...(decision.turn?.hold ? { turn: { hold: true as const } } : {}) }
   if (!chosen) return { ...newIndependentTopic(text, [...contexts], 'unclear-new'), ...confirmation }
   const alternateIds = candidates.filter(id => id !== chosen).slice(0, 3)
   return { action: chosen === currentId ? 'KEEP' : currentId ? 'SWAP' : 'MOUNT', contextId: chosen, reason: 'unclear-settled', ...(alternateIds.length ? { alternateIds } : {}), ...confirmation }
 }
 
-export function newIndependentTopic(text: string, contexts: ContextDescriptor[], reason: string): Decision {
+export function uniqueTopicTitle(text: string, contexts: ContextDescriptor[]): string {
   const base = redactRoutingText(text).trim().replace(/\s+/g, ' ').slice(0, 80) || 'New topic'
   let title = base
   // A question can be new even if its text happens to equal a directory title.
   for (let index = 2; contexts.some(context => context.title.trim().toLowerCase() === title.toLowerCase()); index++)
     title = `${base.slice(0, 68)} (${index})`
-  return { action: 'CREATE', title, reason, historyIndependent: true }
+  return title
 }
 
-/** Short text may use a fast route only after checking server-owned pending and foreground state. */
-export function continuesCurrent(text: string): boolean {
+export function localTopicName(text: string, contexts: ContextDescriptor[]) {
+  // Local names can be copies of a message, including its opening clause.
+  // Only a separate generated subject or an explicit rename can be public.
+  return { title: uniqueTopicTitle(text, contexts), localTitle: true as const }
+}
+
+export function newIndependentTopic(text: string, contexts: ContextDescriptor[], reason: string): Decision {
+  return { action: 'CREATE', ...localTopicName(text, contexts), reason, historyIndependent: true }
+}
+
+/** A short utterance tells us what the user is doing, not necessarily to which topic. */
+export function shortTurnIntent(text: string): 'resume' | 'acknowledge' | 'revision' | 'follow-up' | undefined {
   const input = text.trim()
-  return input.length <= 22 && /^(?:(?:再)?(?:口语化?|正式|简短|简洁|具体|自然|温柔|直接|短|长|清楚)(?:点|些|一点|一些)|(?:make it )?(?:shorter|longer|more casual|more formal)|继续(?:说|写|做)?|接着(?:说|写|做|来)?|然后呢?|还有呢|好的?|好吧|可以|行|嗯+|对的?|是的|没问题|收到|谢谢|多谢|辛苦了|为什么|为啥|怎么说|详细(?:点|些|一点|说说)|展开(?:说说|讲讲)?|再详细(?:点|些|一点)?|ok(?:ay)?|yes|thanks?|thank you|go on|continue|why|more)[\s!！。.,，?？~～…]*$/i.test(input)
+  if (!input || input.length > 22) return
+  const turn = input.replace(/[\s!！。.,，?？~～…]+$/u, '')
+  if (/^(?:继续(?:说|写|做)?|接着(?:说|写|做|来)?|下一步|go on|continue|next step)$/i.test(turn)) return 'resume'
+  if (/^(?:好的?|好吧|可以|行|嗯+|对的?|是的|没问题|收到|谢谢|多谢|辛苦了|ok(?:ay)?|yes|thanks?|thank you)$/i.test(turn)) return 'acknowledge'
+  if (/^(?:(?:再)?(?:口语化?|正式|简短|简洁|具体|自然|温柔|直接|短|长|清楚)(?:点|些|一点|一些)|(?:make it )?(?:shorter|longer|more casual|more formal))$/i.test(turn)) return 'revision'
+  if (/^(?:然后呢?|还有呢|为什么|为啥|怎么说|详细(?:点|些|一点|说说)|展开(?:说说|讲讲)?|再详细(?:点|些|一点)?|why|more)$/i.test(turn)) return 'follow-up'
 }
 
-/** Resume work after an aside; questions about the aside (why/more) are intentionally excluded. */
-export function resumesWork(text: string): boolean {
-  return /^(?:继续(?:说|写|做)?|接着(?:说|写|做|来)?|好的?|好吧|可以|行|嗯+|对的?|是的|没问题|收到|谢谢|多谢|辛苦了|下一步|ok(?:ay)?|yes|thanks?|thank you|go on|continue|next step)[\s!！。.,，?？~～…]*$/i.test(text.trim())
+/** The caller has already checked pending and foreground state. */
+export function continuesCurrent(text: string): boolean {
+  return shortTurnIntent(text) !== undefined
 }
 
 /**
@@ -95,6 +111,8 @@ export function directCorrection(text: string, previous: { id: string; text: str
   const input = text.trim().replace(/[!！.。]+$/u, '')
   if (/^(?:这|上|刚才那)一?[句条](?:话|消息)?单独聊$|^(?:keep|treat) (?:that|the last message) (?:separate|separately)$/i.test(input))
     return { ...newIndependentTopic(previous.text, contexts, 'correction'), correctionOf: previous.id }
+  // Only an unambiguous correction may replay an earlier request. Prefaces,
+  // quotations and compound requests go through the ordinary classifier.
   const hint = /^(?:不对[，,\s]*)?(?:我(?:说|指)的是|I meant (?:the )?)([^，,。！？\n]{2,28})$/i.exec(input)?.[1]?.trim().toLowerCase()
   if (!hint) return
   const subject = alternativeSubject(hint, previous.text)

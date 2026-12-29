@@ -5,11 +5,11 @@ import fake from './fake-model.mjs'
 const session = { session_id: 'cache-test', threads: [{ id: 'long-topic-identifier-garden', title: 'Garden', description: 'Planning a garden' }],
   turns: [{ i: 0, text: 'Garden layout with a pond', gold: { thread: 'long-topic-identifier-garden' } },
     { i: 1, text: 'Garden layout with a wider path', gold: { thread: 'long-topic-identifier-garden' } }] }
-async function replay(options, input = session) {
+async function replay(options, input = session, respond = fake) {
   const requests = []
   const client = { model: 'fixture', async complete(request) {
     requests.push(request)
-    return { value: await fake(request), calls: 1, latency_ms: 0, usage: { input: 10, output: 5, cached: 0 },
+    return { value: await respond(request), calls: 1, latency_ms: 0, usage: { input: 10, output: 5, cached: 0 },
       usage_by_call: [{ input: 10, output: 5, cache_hit: 0 }] }
   } }
   const rows = await routeSession(input, { client, mode: 'closed', ...options })
@@ -37,9 +37,15 @@ test('unspecified/none variant and absent salt preserve every request byte; salt
   const baseline = await replay({}), explicit = await replay({ variant: 'none', cacheSalt: undefined })
   const sent = requests => requests.map(({ system, user, maxTokens, override }) => ({ system, user, maxTokens, override }))
   assert.deepEqual(sent(explicit.requests), sent(baseline.requests))
-  // Give CREATE an unrelated existing topic to rule out. Empty catalogs skip classification.
+  // An unconfirmed CREATE must still exercise the recheck, including its salt.
   const salted = await replay({ variant: 'snapshot+compact', cacheSalt: 'isolated-run', cards: true },
-    { ...session, threads: [{ id: 'unrelated', title: 'French lessons', description: 'Pronunciation' }] })
+    { ...session, threads: [{ id: 'unrelated', title: 'French lessons', description: 'Pronunciation' }] },
+    async request => {
+      const value = await fake(request)
+      if (!request.tag.startsWith('route:')) return value
+      const row = JSON.parse(value)
+      return row.action === 'CREATE' ? JSON.stringify({ ...row, historyIndependent: false }) : value
+    })
   assert.ok(salted.requests.length >= 3)
   assert.ok(salted.requests.every(r => r.system.startsWith('[cache-salt:"isolated-run"]\n')))
   assert.ok(salted.requests.some(r => r.maxTokens === 8192 && r.override?.thinking === null))

@@ -16,11 +16,12 @@ const contexts = (fixture: typeof fixtures[number]) => fixture.empty ? [] : fixt
   ? Array.from({ length: 55 }, (_, i) => ({ id: `old-${String(i).padStart(3, '0')}`, title: `Unrelated work ${i}`, summary: 'An old independent project', entities: [], keywords: [], lastState: 'waiting' }))
   : [{ id: 'a', title: 'Design', summary: 'Architecture choices', entities: [], keywords: [], lastState: 'waiting' },
     { id: 'b', title: 'Inference', summary: 'fp8 experiments', entities: [], keywords: [], lastState: 'waiting' }]
+// A model may be certain even though the relevant work is on another page.
 const create = { action: 'CREATE', contextId: null, title: 'Pottery', reason: 'new', question: null, historyIndependent: true }
 function answer(fixture: typeof fixtures[number], payload: any) {
   if (fixture.answer === 'error') throw new Error('offline failure')
   if (fixture.answer === 'unclear') return { action: 'CLARIFY', contextId: null, reason: 'unclear', question: 'Which plan?', candidateIds: fixture.empty ? [] : ['a', 'b'] }
-  if (fixture.answer === 'recheck-invalid') return payload.recheck ? { action: 'invalid' } : create
+  if (fixture.answer === 'recheck-invalid') return payload.recheck ? { action: 'invalid' } : { ...create, historyIndependent: false }
   if (fixture.answer === 'create') return create
   if (fixture.large) return payload.contexts.some((c: any) => c.id === 'old-016')
     ? { action: fixture.answer === 'review-invalid' ? 'invalid' : 'EXISTING', contextId: 'old-016', reason: 'found', title: null, question: null } : create
@@ -28,12 +29,12 @@ function answer(fixture: typeof fixtures[number], payload: any) {
 }
 const fingerprint = (requests: unknown[]) => createHash('sha256').update(JSON.stringify(requests)).digest('hex')
 
-test('first standalone question and explicit new chat do not need a classifier call', async () => {
+test('a local-only first question and explicit new chat do not need a classifier call', async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-empty-'))
   const descriptorPath = join(root, 'contexts.json')
   await writeFile(descriptorPath, '[]')
   const model = new FixtureModel()
-  const app = await harness(root, model, { descriptorPath, routerMode: 'llm' })
+  const app = await harness(root, model, { descriptorPath, routerMode: 'llm', theoneConfig: { linkScope: 'off' } })
   try {
     const ids = new Set<string>()
     for (const [text, reason] of [

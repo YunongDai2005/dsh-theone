@@ -117,8 +117,18 @@ test('aside is an optional boolean restricted to CREATE', () => {
   const create = { action: 'CREATE', title: 'Conversion', reason: 'one off' }
   assert.equal((validateRoutingDecision({ ...create, aside: true }, input) as any).aside, true)
   for (const aside of ['true', 1, [], {}]) assert.throws(() => validateRoutingDecision({ ...create, aside }, input), RouterFailure)
-  for (const action of ['EXISTING', 'CLARIFY']) for (const aside of [true, false])
-    assert.throws(() => validateRoutingDecision({ ...valid, action, question: action === 'CLARIFY' ? 'Which?' : null, aside }, input), (e: any) => e.detail === 'aside-action')
+  const question = { action: 'CLARIFY', question: 'Which?', missingHistory: true }
+  for (const row of [valid, question]) {
+    for (const aside of [true, false]) {
+      const proposed = validateRoutingDecision({ ...row, aside, historyIndependent: true, hold: true }, input)
+      assert.deepEqual(proposed, validateRoutingDecision({ ...row, hold: true }, input))
+      assert.equal(proposed.turn?.hold, true)
+      assert.equal(proposed.historyIndependent, undefined)
+      assert.equal(proposed.aside, undefined)
+    }
+    assert.throws(() => validateRoutingDecision({ ...row, aside: 'true' }, input), RouterFailure)
+  }
+  assert.throws(() => validateRoutingDecision({ ...valid, aside: true, contextId: 'unknown' }, input), RouterFailure)
   assert.deepEqual(validateRoutingDecision({ ...create, aside: false }, input), validateRoutingDecision(create, input))
   assert.deepEqual(validateRoutingDecision({ ...valid, aside: null }, input), validateRoutingDecision(valid, input))
 })

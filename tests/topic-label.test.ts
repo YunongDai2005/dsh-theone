@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DshRouter, ROUTING_PROMPT, routingPayload, validateRoutingDecision } from '../src/llm-router.ts'
+import { expandDecision } from '../src/routing-experiments.ts'
 import { ContextStore } from '../src/store.ts'
 import { projectBubbles } from '../src/bubble-projection.ts'
 import { ask, FixtureModel, harness, textResponse } from './harness.ts'
@@ -125,6 +126,64 @@ test('merging keeps the target label and unmerging restores the source label', (
   } finally { store.close() }
 })
 
+test('a reason, compact decoding, and an empty dialogue cannot change the destination or infer independence', () => {
+  const row = { action: 'CREATE', title: topic.title }
+  for (const text of ['继续日本旅行路线', '新的计划请从头做日本旅行']) {
+    for (const dialogue of [undefined, []]) for (const response of [row, { ...row, reason: 'match' }, expandDecision(row, new Map())]) {
+      const decision = validateRoutingDecision(response, { text, contexts: [topic], dialogue })
+      assert.equal(decision.action, text.startsWith('继续') ? 'MOUNT' : 'CREATE')
+      assert.equal(decision.historyIndependent, undefined)
+    }
+  }
+})
+
+test('a copied request remains a local title even when compacted, normalized, or missing its identifier', () => {
+  for (const [text, heading] of [
+    ['Garantie constructeur', 'GARANTIE constructeur'],
+    ['Titre sensible', 'Titre sensible, notes privées'],
+    ['Reclamación AB-506 en curso. Quiero tramitarla.', 'Reclamación en curso'],
+    ['Ich benötige eine vertrauliche Stellungnahme zu diesem Verfahren.', 'Ich benötige eine vertrauliche Stellungnahme zu diesem Verfahren.'],
+  ]) {
+    const decision = validateRoutingDecision({ ...create, title: heading, hold: true }, { ...input, text })
+    assert.equal(decision.localTitle, true)
+    const store = new ContextStore(':memory:')
+    try {
+      const id = store.plan('m', 'main', scope.gatewayKey, decision).decision.contextId!
+      const view = () => routingPayload({ text: '電車の時刻は？', contexts: store.contexts() }).contexts[0].title
+      assert.equal(store.contexts()[0].title, decision.title)
+      assert.equal(view(), '…')
+      assert.equal(store.mergeVetTopics([id])[0].title, '…'.normalize('NFKC'))
+      store.editTopic(id, { title: 'Papier' })
+      assert.equal(view(), 'Papier')
+    } finally { store.close() }
+  }
+})
+
+test('a verbose classifier subject stays identifiable without exposing long local titles or display labels', () => {
+  const long = 'Restauración de la biblioteca municipal del centro de la ciudad'
+  const request = { ...input, text: '¿Cómo arreglamos la biblioteca?' }
+  const decision = validateRoutingDecision({ ...create, title: long }, request)
+  assert.equal(decision.action, 'CREATE')
+  assert.equal(decision.title, 'Restauración de la biblioteca')
+  const next = { ...input, text: 'Can we make it accessible?', contexts: [
+    { ...topic, id: 'generated', title: decision.title! }, { ...topic, id: 'imported', title: long },
+    { ...topic, id: 'private', title: decision.title! },
+  ], maskedTopics: new Set(['private']) }
+  assert.deepEqual(routingPayload(next).contexts.map(c => c.title), [decision.title, '…', '…'])
+  const title = validateRoutingDecision({ ...create, title: 'Ремонт здания AB-98765 с осмотром крыши нового корпуса' }, request).title!
+  assert.match(title, /Ремонт здания/u)
+  assert.doesNotMatch(title, /98765|\ufffd/u)
+})
+
+test('a long generated heading cannot force a retry, match an old topic by prefix or discard a hold', () => {
+  const decision = validateRoutingDecision({ ...create, title: topic.title + '詳細'.repeat(100), hold: true },
+    { text: '日本旅行', contexts: [topic] })
+  assert.equal(decision.action, 'CREATE')
+  assert.equal(decision.title, 'New topic')
+  assert.ok(decision.turn?.hold)
+  assert.equal(decision.historyIndependent, true)
+})
+
 test('a same-title new request has its own label and an explicit return keeps the original label', () => {
   const decision = validateRoutingDecision({ ...create, label: '新短名' }, { ...input, contexts: [topic] })
   assert.equal(decision.action, 'CREATE')
@@ -145,14 +204,15 @@ test('a same-title new request has its own label and an explicit return keeps th
 })
 
 for (const variant of ['none', 'compact'] as const) {
-  for (const returned of ['日本游', '日本旅行规划', undefined]) test(`${variant} gateway uses the existing classification and recheck calls: ${returned}`, async () => {
+  for (const independent of [false, true])
+  for (const returned of ['日本游', '日本旅行规划', undefined]) test(`${variant} gateway takes the final label without extra calls (independent=${independent}): ${returned}`, async () => {
     const root = await mkdtemp(join(tmpdir(), 'theone-label-gateway-'))
     const model = new FixtureModel()
     let classifications = 0
     model.behavior = async function* (options) {
       if (options.system?.startsWith(ROUTING_PROMPT.split('\n')[0])) {
         classifications++
-        yield* textResponse(JSON.stringify({ ...create, label: classifications === 1 ? '出行' : returned }))
+        yield* textResponse(JSON.stringify({ ...create, historyIndependent: independent, label: !independent && classifications === 1 ? '出行' : returned }))
       } else yield* textResponse('行程已整理')
     }
     const app = await harness(root, model, { routerMode: 'llm', theoneConfig: { routingVariant: variant } })
@@ -162,9 +222,10 @@ for (const variant of ['none', 'compact'] as const) {
       assert.equal(result.end?.data.reason.kind, 'completed')
       assert.equal(route.decision.action, 'CREATE')
       assert.equal(labelOf(store, route.decision.contextId), returned === '日本游' ? '日本游' : '日本旅行')
-      assert.equal(classifications, 2, 'only the existing quick and recheck calls')
-      assert.equal(model.requests.length, 3, 'two classifier calls and one Worker call')
-      assert.equal(store.routeReceipt(result.input.id)?.calls, 2)
+      const expected = independent ? 1 : 2
+      assert.equal(classifications, expected)
+      assert.equal(model.requests.length, expected + 1, 'only the classification and the worker')
+      assert.equal(store.routeReceipt(result.input.id)?.calls, expected)
     } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
   })
 }
@@ -226,4 +287,16 @@ test('a generated title and display label cannot invent a stay longer than the s
   assert.doesNotMatch(result.label ?? '', /五天/)
   assert.equal(validateRoutingDecision(proposal, { ...input, text:'大理五天怎么玩？' }).title, proposal.title)
   assert.equal(validateRoutingDecision({ ...create, title:'Dali 5-day trip' }, { ...input, text:'Plan Dali for May 12–15' }).title, 'Dali trip')
+})
+
+test('shared words never stand in for the subject of an opaque topic', () => {
+  const title = 'Independent piano workshop'
+  const context = { ...topic, title, keywords: ['piano'] }
+  for (const mask of [false, true]) {
+    const item = routingPayload({ text: 'Piano cables', contexts: [{ ...context, ...(!mask ? { localTitle: true as const } : {}) }],
+      ...(mask ? { maskedTopics: new Set([topic.id]) } : {}) }).contexts[0]
+    assert.equal(item.title, '…')
+    assert.ok(item.keywords.some(s => s.toLowerCase() === 'piano'))
+    assert.doesNotMatch(JSON.stringify(item), /workshop/)
+  }
 })

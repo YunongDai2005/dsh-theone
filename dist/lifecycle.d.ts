@@ -35,5 +35,5 @@ export declare function topicTurn(events: readonly Event[], messageId: string, t
 /** What the topic is told the next time it works, about the message a restart cut off. */
 export declare function resumeNote(turn: TopicTurn): string;
 /** What a topic is told the next time it works, about a message that reached it by mistake. */
-export declare function misrouteNote(request: string, movedTo: string): string;
+export declare const misrouteNote = "\u4E4B\u524D\u4EA4\u7ED9\u4F60\u7684\u6D88\u606F\u5206\u9519\u4E86\uFF0C\u5DF2\u7ECF\u8F6C\u5230\u5176\u4ED6\u8BDD\u9898\u3002\u5DF2\u6392\u9664\u7684\u5185\u5BB9\u548C\u7ED3\u8BBA\u4E0D\u8981\u6CBF\u7528\u3002";
 export {};

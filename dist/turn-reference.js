@@ -1,4 +1,4 @@
-import { newIndependentTopic, redactRoutingText, textFeatures } from "./routing-policy.js";
+import { localTopicName, newIndependentTopic, redactRoutingText, textFeatures } from "./routing-policy.js";
 const BACK = /刚才|刚刚|前面|上面|上文|上一[条句段轮次份版]|上次|先前|原来|之前|前一|你说的|定下|这(?:几天|一段|段|个|份|一条)|那(?:张|几天|段|个|份|条|笔|种|组|些|边|一)|同款|同样|照着|(?:和|跟)(?:我|上次|之前|原来|刚才)(?:的)?一样|\b(?:that|those|same|previous|last|above|earlier|you (?:just )?said)\b/i;
 const TRANSFER = /只看|只用|引用|拿来|同款|同样|(?:和|跟)(?:我|上次|之前|原来|刚才)(?:的)?一样|比一下|用于|套用|照搬|参照|参考|借用|沿用|复制|复用|换成|填入|填进|放到|放进|用到|应用到|写入|写进|对比|比较|结合|拿.{1,35}(?:做|去|来)|(?:用|按|把|照).{1,45}(?:写|做|改|算|用于|给|放|填|发|生成|整理)|\b(?:style of|use|using|copy|compare|apply|reuse|combine|bring|transfer|borrow|based on|same as)\b/i;
 const NEGATED = /不要(?:参考|用|引用|带|借|读取|关联)|别(?:参考|用|带|借|引用|看)|[不无]需(?:要)?(?:参考|引用|带|旧|历史)|不(?:用|引用|参考|要沿用|要关联)|(?:独立|单独|从头)(?:来|写|做|聊|开始)|\b(?:don['’]t|do not|without|independent(?:ly)?|from scratch|ignore previous)\b/i;
@@ -19,8 +19,10 @@ export function requestsReference(text) {
             return false;
         return clauses.some(part => !NEGATED.test(part) && TRANSFER.test(part) && fieldsIn(part).length > 0);
     }
+    // A qualifier or objection after the requested output is not in itself
+    // permission to fetch material. Keep input and output roles distinct.
     return TRANSFER.test(text) || (BACK.test(text) &&
-        /翻译|转成|改写|改成|润色|原话|译成|照搬|复制|原文|摘要|总结|发给|写一|套上|\b(?:translate|rewrite|turn|quote|copy|summari[sz]e)\b/i.test(text));
+        /翻译|转成|改写|改成|润色|原话|译成|照搬|复制|原文|摘要|总结|发给|套上|\b(?:translate|rewrite|turn|quote|copy|summari[sz]e)\b/i.test(text));
 }
 function fieldsIn(text) {
     const fields = [];
@@ -111,8 +113,7 @@ export function separateDeliverable(text, decision, topics, foreground) {
         // Model-generated titles sometimes repeat a source detail the user did not request.
         // The title itself reaches the answering model, so derive it from this input as well.
         const { label, ...rest } = decision;
-        const title = newIndependentTopic(item ?? text, topics, 'referenced-deliverable').title;
-        return { ...rest, title, ...(label && text.toLowerCase().includes(label.toLowerCase()) ? { label } : {}) };
+        return { ...rest, ...localTopicName(item ?? text, topics), ...(label && text.toLowerCase().includes(label.toLowerCase()) ? { label } : {}) };
     }
     if (!item || !foreground)
         return decision;

@@ -14,7 +14,7 @@ const npmCli = process.env.npm_execpath ?? (process.platform === 'win32'
 
 // The package is installed outside the checkout so a missing peer can never
 // resolve from the build tree. Only install services exercised by the fixtures.
-const versions = ['0.2.0-rc.2', '0.2.1-rc.2', '0.2.2-rc.1', '0.2.2-rc.5', '0.3.0-rc.5', latest]
+const versions = ['0.2.0-rc.2', '0.2.1-rc.2', '0.2.2-rc.1', '0.2.2-rc.5', '0.3.0-rc.5', '0.4.0-rc.1', latest]
 async function checkHost(version, upgradePath, baseline = false) {
   if (!semver.satisfies(version, pkg.engines.dsh, { includePrerelease: true }))
     throw new Error(`engines.dsh excludes tested host ${version}`)
@@ -29,8 +29,8 @@ async function checkHost(version, upgradePath, baseline = false) {
     if (!version.startsWith('0.2.')) services.push('session-store', 'session-data-persisted', 'tool-registry-native')
     if (version.startsWith('0.2.2-') || !version.startsWith('0.2.')) tests.push('tests/compat/tool-admission.test.mjs')
     if (version === latest) {
-      services.push('storage', 'storage-domain', 'storage-json', 'workspace')
-      tests.push('tests/project-folder.test.ts')
+      services.push('storage', 'storage-domain', 'storage-json', 'workspace', 'user-questions')
+      tests.push('tests/project-folder.test.ts', 'tests/dialogue.test.ts')
     }
     const dependencies = Object.fromEntries(services.map(service => [`@deepseek-ai/dsh-${service}`, version]))
     dependencies.tsx = pkg.devDependencies.tsx
@@ -41,7 +41,7 @@ async function checkHost(version, upgradePath, baseline = false) {
     }
     await mkdir(join(host, 'src'))
     await writeFile(join(host, 'src/index.ts'), "export { default } from 'dsh-theone'\n")
-    for (const name of ['llm-router', 'host-compat', 'workspace-folders']) {
+    for (const name of ['llm-router', 'host-compat', 'workspace-folders', 'dialogue', 'routing-bindings', 'routing-policy', 'store']) {
       await writeFile(join(host, 'src', name + '.ts'), `export * from '../node_modules/dsh-theone/dist/${name}.js'\n`)
     }
     const install = ['install', '--ignore-scripts', '--no-audit', '--no-fund', baseline ? 'dsh-theone@0.4.7' : archive]

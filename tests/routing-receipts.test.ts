@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { ROUTING_PROMPT } from '../src/llm-router.ts'
 import { ask, FixtureModel, harness, textResponse } from './harness.ts'
 
-const create = { action: 'CREATE', contextId: null, title: 'An independent new task', question: null, historyIndependent: true, reason: 'new' }
+const create = { action: 'CREATE', contextId: null, title: 'A new task using earlier work', question: null, historyIndependent: false, reason: 'needs history' }
 function* response(value: unknown) {
   for (const chunk of textResponse(JSON.stringify(value))) {
     if (chunk.type === 'usage') yield { type: 'usage' as const, usage: { inputTokens: 10, outputTokens: 3, cacheReadTokens: 7 } }

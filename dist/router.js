@@ -1,4 +1,4 @@
-import { newIndependentTopic, referencesHistory } from "./routing-policy.js";
+import { localTopicName, newIndependentTopic, referencesHistory } from "./routing-policy.js";
 const normalize = (value) => value.toLowerCase().replace(/[\s/_-]+/g, '');
 /** Standalone misses start new topics; unresolved historical references ask. */
 export function resolveContext(text, contexts, currentId) {
@@ -6,7 +6,7 @@ export function resolveContext(text, contexts, currentId) {
     const input = text.trim();
     const newTopic = input.match(/^(?:新话题[：:]\s*|我想开始|开始一个新项目[：:]?\s*|new topic\s*[:：]\s*)(.+)/i);
     if (newTopic)
-        return { action: 'CREATE', title: newTopic[1].trim().slice(0, 80), reason: 'explicit-new-topic' };
+        return { action: 'CREATE', ...localTopicName(newTopic[1], contexts), reason: 'explicit-new-topic' };
     // Negated/deferred clauses don't nominate a Context. A later explicit resumption
     // specifies the active focus, while a request to combine topics keeps all of them.
     const positiveText = input.replace(/我的意思是/g, '，我的意思是').replace(/(?:不是|不要|别用|先不管|暂时不管)[^，,。；;]*(?:[，,。；;]|$)/g, '');
@@ -47,6 +47,7 @@ export function resolveContext(text, contexts, currentId) {
     }
     if (!referencesHistory(input) && !/^(?:不要|先不管|暂时不管|不是|算了)/.test(input))
         return newIndependentTopic(input, contexts, 'no-history-match');
-    const examples = contexts.slice(0, 2).map(context => `“${context.entities[0] ?? context.title}”`).join('或');
-    return { action: 'CLARIFY', reason: 'insufficient-evidence', question: `你指的是哪个话题？${examples ? `可以说${examples}；` : ''}新话题请以“新话题：”开头。` };
+    const examples = contexts.slice(0, 2).map(context => `「${context.entities[0] ?? context.title}」`);
+    const question = examples.length ? `你指的是${examples.join('还是')}${examples.length === 1 ? '吗' : ''}？` : '你指的是哪件事？';
+    return { action: 'CLARIFY', reason: 'insufficient-evidence', question };
 }

@@ -55,6 +55,15 @@ test('relative corrections discover the shared subject from language and require
   assert.equal(directCorrection('I meant the other one.', { ...previous, text: 'Which one?' }, topics), undefined)
 })
 
+test('prefaces, quoted text and extra instructions never auto-replay a previous request', () => {
+  const topics = [topic('灰鲸剧场', 'a'), topic('小岛剧场', 'b')]
+  const prev = { id: 'q', contextId: 'a', text: '那家剧场的地址在哪？' }
+  for (const hint of ['哎，我说的是另一家。', '他说，我指的是另一家剧场', '他问我说的是另一家', '我没说我指的是另一家',
+    '先订票，我说的是另一家', '啊，我说的是另一家，帮我订票。'])
+    assert.equal(directCorrection(hint, prev, topics), undefined, hint)
+  assert.equal(directCorrection('He said, I meant the other theater.', prev, [topic('Hill theater', 'a'), topic('Bay theater', 'b')]), undefined)
+})
+
 test('the latest foreground slot cannot silently slide to an older reply', () => {
   for (const issue of ['closed', 'dupe', 'deleted', 'retracted', 'incomplete', 'session']) {
     const refs = new RoutingBindings(':memory:', 'gateway', sources => !sources.some(s => s.messageId === 'invalid'))

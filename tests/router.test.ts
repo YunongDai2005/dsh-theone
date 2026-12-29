@@ -26,6 +26,7 @@ for (const [input, current, action, contextId] of cases) {
     const result = resolveContext(input, contexts, current)
     assert.equal(result.action, action)
     assert.equal(result.contextId, contextId)
+    if (action === 'CREATE') assert.equal(result.localTitle, true)
   })
 }
 
@@ -62,13 +63,14 @@ for (const [text, current, action, contextId] of regressionCases) {
     const result = resolveContext(text, contexts, current)
     assert.equal(result.action, action)
     assert.equal(result.contextId, contextId)
+    if (action === 'CREATE') assert.equal(result.localTitle, true)
   })
 }
 
 test('clarification examples come from the supplied catalog', () => {
   const result = resolveContext('之前那个', [{ id: 'gardening', title: '种花', summary: '阳台种花', entities: ['月季'], keywords: [], lastState: '育苗' }])
   assert.match(result.question!, /月季/)
-  assert.doesNotMatch(result.question!, /Qwen|论文/)
+  assert.doesNotMatch(result.question!, /Qwen|论文|请以|新话题/)
 })
 
 test('a generic keyword alone starts a standalone topic instead of forcing a switch', () => {

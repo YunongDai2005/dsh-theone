@@ -102,7 +102,8 @@ test('work cut off mid-way lists what it had done; "continue" tells the topic on
     t.app.gateway.followup(message)
     await t.app.gateway.whenIdle()
     const notice = t.lastReply()
-    assert.match(notice, /重启打断了它。那时它已经：\n- 修改 config\/qwen\.yaml\n\n为了不重复这些改动，没有自动重做。说「继续」就接着做/)
+    assert.match(notice, /DSH 重启打断了.*的工作。已完成以下步骤。\n- 修改 config\/qwen\.yaml\n\n没有自动重做。下次处理这件事时会先检查现状。/)
+    assert.doesNotMatch(notice, /说「继续」/)
     assert.equal(t.store.topicRun(message.id)?.outcome, 'interrupted')
     // "Continue" goes to that topic, which is told what it had done.
     await ask(t.app.gateway, '继续')
@@ -161,7 +162,8 @@ test('after "wrong topic", the wrong topic leaves that turn out of its history, 
         ? event.data.content.flatMap(block => block.type === 'text' ? [block.text] : []) : []).join('\n')
     let offset = worker.session.snapshotEvents().length
     await ask(app.gateway, 'Qwen 换个问题，驱动版本多少')
-    assert.match(textSince(offset), new RegExp(`之前交给你的这条消息分错了，已经转给「${thesis.title}」处理`))
+    assert.match(textSince(offset), /已经转到其他话题/)
+    assert.ok(!textSince(offset).includes(thesis.title), 'the destination can have a private title')
     assert.ok(!textSince(offset).includes('Qwen 的显存设置调低'), 'the notice must not reintroduce the excluded request')
     assert.deepEqual(store.misrouteEffects(first.input.id), [{ contextId: 'ctx_qwen_9070xt', changes: ['修改 config/qwen.yaml'] }])
     offset = worker.session.snapshotEvents().length

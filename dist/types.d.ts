@@ -7,6 +7,8 @@ export interface Progress {
 export interface ContextDescriptor {
     id: string;
     title: string;
+    /** A file name or copied request can name a topic locally, never in classification. */
+    localTitle?: true;
     /** Short display name from the existing CREATE classifier; absent on older/rules topics. */
     label?: string;
     summary: string;
@@ -34,15 +36,21 @@ export interface ContextUsage {
 }
 export type Action = 'KEEP' | 'MOUNT' | 'SWAP' | 'CREATE' | 'CLARIFY';
 export interface Decision {
+    /** Optional, bounded classifier annotations. No grants, cross-topic facts or worker text. */
+    turn?: import('./dialogue.ts').TurnNote;
     action: Action;
     contextId?: string;
     title?: string;
+    /** CREATE only: the title copies user text, so keep it local. */
+    localTitle?: true;
     /** CREATE only: an optional, validated short display name. */
     label?: string;
     reason: string;
     question?: string;
     /** CREATE can proceed during indexing only when the request needs no missing history. */
     historyIndependent?: boolean;
+    /** CLARIFY: a required antecedent is absent. Do not guess the mounted topic. */
+    missingHistory?: true;
     /** CREATE: a self-contained question that temporarily leaves the current work. */
     aside?: boolean;
     /** Other topics this request also draws on; the routed topic does the work. */

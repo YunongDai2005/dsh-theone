@@ -1,4 +1,4 @@
-import { newIndependentTopic, redactRoutingText, textFeatures } from './routing-policy.ts'
+import { localTopicName, newIndependentTopic, redactRoutingText, textFeatures } from './routing-policy.ts'
 import type { ContextDescriptor, Decision } from './types.ts'
 
 /** A request for a concrete part of another conversation. Never a topic digest. */
@@ -36,8 +36,10 @@ export function requestsReference(text: string): boolean {
       /独立|单独|从头|历史|旧资料|\b(?:independent(?:ly)?|from scratch|ignore previous)\b/i.test(part)))) return false
     return clauses.some(part => !NEGATED.test(part) && TRANSFER.test(part) && fieldsIn(part).length > 0)
   }
+  // A qualifier or objection after the requested output is not in itself
+  // permission to fetch material. Keep input and output roles distinct.
   return TRANSFER.test(text) || (BACK.test(text) &&
-    /翻译|转成|改写|改成|润色|原话|译成|照搬|复制|原文|摘要|总结|发给|写一|套上|\b(?:translate|rewrite|turn|quote|copy|summari[sz]e)\b/i.test(text))
+    /翻译|转成|改写|改成|润色|原话|译成|照搬|复制|原文|摘要|总结|发给|套上|\b(?:translate|rewrite|turn|quote|copy|summari[sz]e)\b/i.test(text))
 }
 function fieldsIn(text: string): Field[] {
   const fields: Field[] = []
@@ -118,8 +120,7 @@ export function separateDeliverable(text: string, decision: Decision, topics: Co
     // Model-generated titles sometimes repeat a source detail the user did not request.
     // The title itself reaches the answering model, so derive it from this input as well.
     const { label, ...rest } = decision
-    const title = newIndependentTopic(item ?? text, topics, 'referenced-deliverable').title
-    return { ...rest, title, ...(label && text.toLowerCase().includes(label.toLowerCase()) ? { label } : {}) }
+    return { ...rest, ...localTopicName(item ?? text, topics), ...(label && text.toLowerCase().includes(label.toLowerCase()) ? { label } : {}) }
   }
   if (!item || !foreground) return decision
   const source = topics.find(topic => topic.id === foreground)

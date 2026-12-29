@@ -1,4 +1,4 @@
-import { continuesCurrent, pointedSubject, resumesWork, textFeatures } from "./routing-policy.js";
+import { pointedSubject, shortTurnIntent, textFeatures } from "./routing-policy.js";
 import { requestsReference } from "./turn-reference.js";
 // A position in the dialogue, independent of the subject being discussed.
 // A time word by itself ("I just arrived") is not a reference to an answer.
@@ -16,10 +16,9 @@ export function mentionsLastReply(text) {
     return POSITION.some(cue => cue.test(text)) || PRONOUN.test(text.trim()) || !!pointedSubject(text);
 }
 export function continuationIntent(text) {
-    if (resumesWork(text))
-        return 'resume';
-    if (continuesCurrent(text))
-        return 'follow-up';
+    const short = shortTurnIntent(text);
+    if (short)
+        return short;
     if (!mentionsLastReply(text) || REDIRECT.test(text) || requestsReference(text))
         return;
     return 'last-reply';

@@ -97,7 +97,7 @@ test('corrections teach terms the model picks from the message, examples are cho
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
 })
 
-test('opening another topic right after a message went elsewhere teaches that topic the terms, without counting as a correction', { timeout: 30000 }, async () => {
+test('mounting a topic changes focus only, even when switching repeatedly just after a message', { timeout: 30000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'theone-route-hint-'))
   const app = await harness(root)
   try {
@@ -105,14 +105,18 @@ test('opening another topic right after a message went elsewhere teaches that to
     const handler = peered(connection)
     await new Promise<void>(resolve => setImmediate(resolve))
     const routed = await ask(app.gateway, 'Qwen 的显存设置')
-    const response = await handler.fetch(new Request('http://dsh.internal/api/theone/context/mount', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ contextId: 'ctx_thesis' }) }))
-    assert.equal(response.status, 200)
+    const store = app.ctx.theone.store
+    for (const contextId of ['ctx_thesis', 'ctx_qwen_9070xt', 'ctx_thesis']) {
+      const response = await handler.fetch(new Request('http://dsh.internal/api/theone/context/mount', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ contextId }) }))
+      assert.equal(response.status, 200)
+      assert.equal(store.current('test-gateway'), contextId)
+    }
     await app.ctx.theone.learning
-    // A weaker signal than "wrong topic": the terms count (until they fade, unless it happens again), the route stays as it was.
-    assert.deepEqual(app.ctx.theone.store.learnedTerms().get('ctx_thesis'), ['显存设置'])
-    assert.equal(app.ctx.theone.store.recentRoutes('test-gateway').find(route => route.messageId === routed.input.id)?.correctedTo, undefined)
-    assert.equal(app.ctx.theone.store.learnedTerms().get('ctx_qwen_9070xt'), undefined, 'the first topic is not taught against them')
+    assert.equal(store.learnedTerms().size, 0)
+    assert.deepEqual(store.corrections('test-gateway'), [])
+    assert.equal(store.recentRoutes('test-gateway').find(route => route.messageId === routed.input.id)?.correctedTo, undefined)
+    assert.equal(store.route(routed.input.id)?.decision.contextId, 'ctx_qwen_9070xt')
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
 })
 

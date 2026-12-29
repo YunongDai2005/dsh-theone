@@ -28,7 +28,7 @@ test('unfamiliar facts and names start topics even when the model invents a clar
     assert.equal(decision.question,undefined,text)
     const created = validateRoutingDecision({action:'CREATE',contextId:null,title:'新事项',question:null,
       reason:'没有匹配',historyIndependent:false},input)
-    assert.equal(created.historyIndependent,true,text)
+    assert.equal(created.historyIndependent,false,'respect an explicit dependency even without a local language cue')
   }
   assert.equal(resolveContext('余俊豪是安徽人吗？', contexts, 'plugin').action,'CREATE')
 })
@@ -110,5 +110,5 @@ test('terms come from every script, and "new topic:" works in English too', () =
   assert.deepEqual(topicTerms('café recipe für München'), ['café', 'recipe', 'für', 'München'])
   assert.deepEqual(topicTerms('서울 여행 계획'), ['서울', '여행', '계획'])
   assert.ok(textFeatures('東京の旅行').has('旅行') && textFeatures('Привет бюджет').has('бюджет'))
-  assert.deepEqual(resolveContext('New topic: learn Japanese', []), { action: 'CREATE', title: 'learn Japanese', reason: 'explicit-new-topic' })
+  assert.deepEqual(resolveContext('New topic: learn Japanese', []), { action: 'CREATE', title: 'learn Japanese', localTitle: true, reason: 'explicit-new-topic' })
 })

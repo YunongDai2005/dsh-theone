@@ -85,7 +85,4 @@ export function resumeNote(turn: TopicTurn): string {
 }
 
 /** What a topic is told the next time it works, about a message that reached it by mistake. */
-export function misrouteNote(request: string, movedTo: string): string {
-  const asked = request.length > 200 ? `${request.slice(0, 197)}…` : request
-  return `之前交给你的这条消息分错了，已经转给「${movedTo}」处理：「${asked}」。那一轮的内容和结论不属于这个话题，不要沿用。`
-}
+export const misrouteNote = '之前交给你的消息分错了，已经转到其他话题。已排除的内容和结论不要沿用。'

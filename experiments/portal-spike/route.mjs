@@ -11,7 +11,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { ROUTING_PROMPT, routingPayload, validateRoutingDecision } from '../../dist/llm-router.js'
+import { routingPrompt, routingPayload, validateRoutingDecision } from '../../dist/llm-router.js'
 
 const topic = (id, title, summary) => ({ id, title, summary, entities: [], keywords: [], lastState: '' })
 const contexts = [
@@ -45,7 +45,7 @@ const agents = {
   claude: {
     sessions: join(homedir(), '.claude', 'projects'),
     async help() { return (await run('claude', ['--help'], '')).out },
-    args: (model, help) => ['-p', '--output-format', 'json', '--model', model, '--max-turns', '1', '--system-prompt', ROUTING_PROMPT,
+    args: (model, help) => ['-p', '--output-format', 'json', '--model', model, '--max-turns', '1', '--system-prompt', routingPrompt({}),
       ...(help.includes('--no-session-persistence') ? ['--no-session-persistence'] : [])],
     answer(out) { const value = JSON.parse(out); return { text: value.result ?? '', cost: value.total_cost_usd, usage: value.usage } },
   },
@@ -83,7 +83,7 @@ for (const [name, agent] of Object.entries(agents)) {
   for (const item of cases) {
     const input = { text: item.text, contexts, currentId: item.current, recent: [] }
     // Claude takes the routing prompt as its system prompt; Codex gets it at the top of the message.
-    const message = (name === 'codex' ? ROUTING_PROMPT + '\n\n' : '') + JSON.stringify(routingPayload(input))
+    const message = (name === 'codex' ? routingPrompt({}) + '\n\n' : '') + JSON.stringify(routingPayload(input))
     const result = await run(name, args, message)
     total += result.ms
     let verdict = 'invalid'

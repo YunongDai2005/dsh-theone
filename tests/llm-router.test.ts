@@ -187,7 +187,8 @@ test('only a boolean historyIndependent flag can admit standalone CREATE during 
  assert.equal(validateRoutingDecision({...create,historyIndependent:false},request).historyIndependent,false)
  assert.equal(validateRoutingDecision(create,request).historyIndependent,undefined)
  for (const flag of ['true',1,{},[]]) assert.throws(()=>validateRoutingDecision({...create,historyIndependent:flag},request),RouterFailure)
- assert.throws(()=>validateRoutingDecision({...decision,historyIndependent:true},request),RouterFailure)
+ for (const flag of [true,false]) assert.deepEqual(validateRoutingDecision({...decision,historyIndependent:flag},request),validateRoutingDecision(decision,request))
+ assert.throws(()=>validateRoutingDecision({...decision,historyIndependent:'true'},request),RouterFailure)
  assert.equal(routingPayload(request).historyIncomplete,true)
  assert.equal(routingPayload(input).historyIncomplete,false)
 })
@@ -268,13 +269,19 @@ test('catalog order stabilizes output only after ranked candidates have been tri
  assert.ok(JSON.stringify(sorted).length <= 24000)
 })
 
-test('every routing request uses identical instructions, including the second thinking look', () => {
+test('candidate pages and the second thinking look use the same instructions', () => {
  const plain = routingPrompt(routingPayload(input))
  for (const payload of [{}, { symbols: [{ id: 'f' }] }, { projects: [{ id: 'p' }] }, { running: { topicId: 'topic' } }, { recheck: { previous: 'CREATE' } }])
   assert.equal(routingPrompt(payload), plain)
- const schema = JSON.parse(ROUTING_PROMPT.match(/输出 JSON：(\{[^\n]+\})。/)![1])
- assert.deepEqual(Object.keys(schema), ['action', 'contextId', 'relatedIds', 'imports', 'title', 'label', 'historyIndependent', 'aside', 'projectId', 'candidateIds', 'question', 'reason'])
- assert.match(schema.reason, /40/)
+ const schemas = Array.from(plain.matchAll(/^(\{"action":[^}]+\})/gm), m => JSON.parse(m[1]))
+ assert.deepEqual(schemas.map(row => [row.action, ...Object.keys(row)]), [
+   ['EXISTING', 'action', 'contextId'], ['CREATE', 'action', 'title', 'label'], ['CLARIFY', 'action', 'candidateIds', 'question'],
+ ])
+ // The example for a new task must not pre-fill the separate independence decision.
+ assert.match(plain, /Only set historyIndependent:true if .*without earlier state\. Otherwise set it false/)
+ for (const field of ['relatedIds','imports','projectId','aside','awaitingFile','fragment','holdRunning']) assert.ok(plain.includes(field))
+ assert.doesNotMatch(plain, /"aim"/)
+ assert.equal(plain, routingPrompt({ dialogue: [{ topicId: 'topic' }] }))
 })
 
 test('the new output order accepts occasional long reasons without changing validation tolerance', () => {

@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ContextStore } from '../src/store.ts'
+import { factCandidates } from '../src/fact-flow.ts'
+import { routingPayload } from '../src/llm-router.ts'
 import { accepts, factKey, rankCandidates, states, verify, type EvidenceEvent, type FactEvidence } from '../src/facts.ts'
 
 const topic = (id: string) => ({ id, title: id, summary: `${id} 摘要`, entities: [], keywords: [], lastState: '待续' })
@@ -68,6 +70,22 @@ test('a newer value supersedes the old one; one current version per fact; propos
   // The same name in another topic is another fact.
   assert.equal(set(s, 'jobs', '5000', said('w2', 3, '预算 5000')).outcome, 'created')
   assert.equal(s.sharedFacts('club').length, 1)
+})
+
+test('a shared field offers its label without the local topic name or value', () => {
+  const s = new ContextStore(':memory:')
+  try {
+    const title = 'Unpublished design'
+    const text = '用刚才的预算做一份计划书'
+    s.seed([{ ...topic('draft'), title, localTitle: true }])
+    assert.equal(set(s, 'draft', '7431', said('w1', 10, '预算 7431')).outcome, 'created')
+    const facts = factCandidates(s, 'auto', text, [])
+    assert.equal(facts.length, 1)
+    const payload = routingPayload({ contexts: s.contexts(), text, facts })
+    assert.equal(payload.symbols?.[0].label, '预算')
+    assert.doesNotMatch(JSON.stringify(payload), /Unpublished design/)
+    assert.equal(payload.symbols?.[0].value, '')
+  } finally { s.close() }
 })
 
 test('a slow write from an earlier turn cannot overwrite a newer value', () => {

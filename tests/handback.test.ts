@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { ROUTING_PROMPT } from '../src/llm-router.ts'
 import { harness, ask, FixtureModel, textResponse } from './harness.ts'
@@ -24,7 +25,9 @@ test('a topic that is handed a message not its own gives it back, and main chat 
       const payload = JSON.parse((options.messages[0] as unknown as { content: { text: string }[] }).content[0].text)
       // The quick look always picks the GPU topic; asked again without it, the thesis.
       const ids = payload.contexts.map((context: { id: string }) => context.id)
-      yield* textResponse(routeTo(ids.includes('ctx_qwen_9070xt') ? 'ctx_qwen_9070xt' : 'ctx_thesis'))
+      yield* textResponse(ids.includes('ctx_qwen_9070xt')
+        ? JSON.stringify({ ...JSON.parse(routeTo('ctx_qwen_9070xt')), hold: true })
+        : routeTo('ctx_thesis'))
       return
     }
     const topic = topicOf(options)
@@ -45,6 +48,7 @@ test('a topic that is handed a message not its own gives it back, and main chat 
     const store = app.ctx.theone.store
     const decision = store.route(result.input.id)?.decision
     assert.equal(decision?.contextId, 'ctx_thesis')
+    assert.equal(decision?.turn?.hold, true, 'a second classifier cannot remove the original restriction')
     assert.equal(decision?.reason, 'handback:worker', 'the wrong topic’s explanation stays out of the new route')
     assert.equal(store.current('test-gateway'), 'ctx_thesis')
     assert.equal(store.topicRun(result.input.id)?.contextId, 'ctx_thesis')
@@ -56,7 +60,15 @@ test('a topic that is handed a message not its own gives it back, and main chat 
     const deadline = Date.now() + 5000
     while (!store.misroutes('ctx_qwen_9070xt').length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
     assert.equal(store.misroutes('ctx_qwen_9070xt').length, 1)
+    const origin = store.contexts().find(item => item.id === 'ctx_qwen_9070xt')!
+    const destination = store.contexts().find(item => item.id === decision.contextId)!
+    const tools = app.ctx.agents.get(SessionId(origin.workingSessionId))!.session.snapshotEvents().filter(event => event.type === 'tool/result')
+    assert.ok(JSON.stringify(tools).includes('Handed to another topic'))
+    assert.ok(!JSON.stringify(tools).includes(destination.title))
     assert.equal(store.hasFlag(`misroute:${result.input.id}`), true)
+    await app.ctx.theone.learning
+    assert.equal(store.learnedTerms().size, 0, 'the replacement worker is not a user-confirmed correction')
+    assert.deepEqual(store.corrections('test-gateway'), [])
     // Nothing was said to the user about it.
     assert.ok(!result.events.some(event => event.type === 'user/message' && event.data.source.kind === 'theone-note'))
   } finally { await app.close(); await rm(root, { recursive: true, force: true }) }
@@ -69,7 +81,9 @@ test('a message is handed back at most once; the second topic answers it whateve
     if (options.system?.startsWith(ROUTING_PROMPT)) {
       const payload = JSON.parse((options.messages[0] as unknown as { content: { text: string }[] }).content[0].text)
       const ids = payload.contexts.map((context: { id: string }) => context.id)
-      yield* textResponse(routeTo(ids.includes('ctx_qwen_9070xt') ? 'ctx_qwen_9070xt' : 'ctx_thesis'))
+      yield* textResponse(ids.includes('ctx_qwen_9070xt')
+        ? JSON.stringify({ ...JSON.parse(routeTo('ctx_qwen_9070xt')), hold: true })
+        : routeTo('ctx_thesis'))
       return
     }
     // Every topic tries to hand the message back once; the second refusal is answered.

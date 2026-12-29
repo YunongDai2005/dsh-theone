@@ -21,10 +21,12 @@ A fresh installation hides background sessions, bubbles and routing notices. Rig
 
 **Where the message goes**
 
-- “Make it more casual” revises the most recent draft. After a quick question about coffee, asking about the hotel can resume your trip. Begin with “New topic, …” for a clean session.
-- “The shop we just checked” refers to the last reply you saw in main chat. Even after several follow-ups to a side question, “continue” can resume the interrupted task. A background task finishing later does not change the focus. Explicit replies, manual selections, pending questions and approvals have their own handling.
-- When classification is needed, the routing model receives your message, short candidate labels and matching cues. It may review the decision. The first self-contained question in an empty directory, clear follow-ups, explicit replies and returns such as “Back to the bookshop, …” with a unique name can skip classification. A service failure falls back to local rules. A self-contained request with no clear match can start separately. `THEONE_ROUTER_MODE=rules` turns off model classification. DSH still uses a model for answers.
-- “Wrong topic” or “Keep that separate” corrects a previous message. “I meant the bookshop” works when there is one match. That correction and “Keep that separate” apply to the previous turn only. They do not train a rule for future questions. TheOne lists earlier actions without automatically repeating or undoing them.
+- Check the weather while drafting a report. “What about tomorrow?” follows up on the forecast. “Make the last paragraph less formal” edits the report. No switching command is needed.
+- “The shop we just checked” refers to the last reply you saw in main chat. A background task finishing later does not change the focus. Explicit replies, manual selections, pending questions and approvals have their own handling.
+- A detail from an earlier answer can take you back to it after a detour or a change of language. If several results still fit, TheOne may ask which one you mean.
+- A file sent on its own can reach the task waiting for it. With no other candidate it usually stays in the current topic. If the router finds no match and no task is waiting, the file gets a separate session. Uploading a file grants no permission to make changes.
+- With default settings and an empty catalog, the router asks the selected model for a short subject. This can add time to the first answer. Later requests can use that subject without sending the opening message again. Clear follow-ups and direct replies may skip classification. Conflicting clues can trigger a review. A service failure falls back to local rules. `THEONE_ROUTER_MODE=rules` turns off model classification. DSH still uses a model for answers.
+- “I meant the other shop” can correct a previous message. Switching views and automatic rerouting do not teach keywords. Moving a message or explicitly choosing a destination can inform future corrections. TheOne does not automatically repeat or undo earlier actions.
 
 **Which details travel**
 
@@ -42,7 +44,9 @@ This optional view lets you check progress, open sessions, adjust groups or shar
 
 ## Settings
 
-TheOne's settings live in DSH's own Settings: open DSH Settings and choose **TheOne** on the left, or right-click the TheOne button in the sidebar and choose **Settings** to go straight there. History catalog and experimental settings apply after a DSH restart; everything else applies when saved.
+Open DSH Settings and choose **TheOne**, or right-click **TheOne · Main chat** in the sidebar and choose **Settings**. Restart DSH after changing history indexing or experimental settings. Other changes apply when saved.
+
+After an upgrade to 0.6.1, What's New appears once in main chat. Skip it at any point. Your settings stay in place and setup stays closed. To replay it, right-click **TheOne · Main chat** and choose **What's New**. New installations open straight into chat.
 
 | Setting | What it does |
 | --- | --- |
@@ -61,7 +65,9 @@ The database location and entry identifier switch TheOne to different data, so t
 ## Data and privacy
 
 - DSH stores chats and tool events locally. TheOne stores the catalog, progress and routing decisions in `$DSH_HOME/theone/contexts.db` and companion files.
-- Your configured provider receives the message and classification cues. Public short titles can reveal the subject. The corresponding labels are masked for private or unlinked topics and when linking is off. Classification omits the recent transcript. The answering model receives the selected session’s context.
+- The routing provider receives your message, short labels and matching cues. With automatic linking it can see which words in your current message occurred in recent visible requests or replies, normally across up to six topics. It may also see pending uploads, spelling distances, list lengths and column counts. If some words match, it may also see up to four words from your current message that did not match the redacted excerpt of a previous request. Labels and matches may reveal the subject. Private or disconnected topics and disabled linking suppress the corresponding labels and recent result cues.
+- TheOne keeps titles it takes directly from a request or a file name out of later classifications. It checks generated titles for an exact or shortened copy of the opening words. Filtering cannot catch every sensitive detail.
+- Classification uses attachment types and omits file contents and recent transcripts. The selected session receives the user’s upload and uses context and tools as configured in DSH.
 - Common keys, email addresses and other patterns are redacted from classification text and temporary references where possible. Redaction is incomplete. DSH still handles raw user input, attachments and tools.
 - Restrictions apply to later model requests. Original events, visible replies, prior requests and previous file changes remain.
 - Opening settings can fetch the [notice file](https://yulid.org/theone/notice.json) when notices are enabled.
@@ -71,6 +77,7 @@ The database location and entry identifier switch TheOne to different data, so t
 
 ## Known limitations
 
+- Resolving corrections and references across languages depends on the selected model. A recognized pause can block further changes during the running turn. TheOne cannot guarantee cancellation of an operation already dispatched.
 - Telling whether a message sent during a reply is about that reply needs the routing model; with rules-only routing, every such message joins the reply, as before.
 - New files without a project use the DSH default workspace, with the plugin’s `gateway` directory as a fallback. Earlier sessions retain their own directories. DSH controls opaque shell commands and external tools.
 - This version handles one deliverable at a time. It does not split independent operations automatically. Field recognition uses bounded patterns and recent visible text. Relative dates, ambiguous values, retractions and long passages can require additional input. Separate conversations can still share a filesystem.
@@ -93,7 +100,7 @@ Messages arrive only while DSH is running, not while the computer sleeps or DSH 
 
 ## How well does it route?
 
-These are **historical results**. Routing inputs, card defaults and reference handling have changed. Current accuracy and cost require a new evaluation. InterleaveBench contains 50 simulated interleaved conversations with 2,466 messages. The table covers 40 development conversations.
+See the [README](../README.en.md) for live model comparisons of recent releases. The **historical results** below cover 0.3.38. Routing inputs, card defaults and reference handling have changed, so the numbers are not directly comparable. InterleaveBench contains 50 simulated interleaved conversations with 2,466 messages. The table covers 40 development conversations.
 
 | Approach | Messages routed correctly |
 | --- | --- |

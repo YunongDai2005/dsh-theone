@@ -1357,28 +1357,28 @@ function createFoam(options) {
       const ra = a.R * a.scale, rb = b.R * b.scale, dx = b.cx - a.cx, dy = b.cy - a.cy, dist = Math.hypot(dx, dy) || 0.01, ux = dx / dist, uy = dy / dist;
       const gap = dist - ra - rb;
       const open = dupPanel?.id === d.s.id;
-      let path = "", spots, from = null;
+      let path2 = "", spots, from = null;
       const was = d.spot >= 0 ? Math.floor(d.spot / 10) : 0, edge = Math.min(ra, rb) * 1.4;
       const close = was && (open || d.hover) ? was === 1 : gap < edge + (was === 1 ? 4 : was === 2 ? -4 : 0);
       if (close) {
-        path = bridge(pos(a), ra, pos(b), rb, 1e6, 0.42)?.edge ?? "";
+        path2 = bridge(pos(a), ra, pos(b), rb, 1e6, 0.42)?.edge ?? "";
         const n = foamNotches({ x: a.cx, y: a.cy, reach: Math.max(a.vr, ra) }, { x: b.cx, y: b.cy, reach: Math.max(b.vr, rb) });
         spots = n.sides;
         from = n.contact;
       } else {
         const sx = a.cx + ux * (ra + 2), sy = a.cy + uy * (ra + 2), ex = b.cx - ux * (rb + 2), ey = b.cy - uy * (rb + 2);
         const mx = (sx + ex) / 2 - uy * gap * 0.12, my = (sy + ey) / 2 + ux * gap * 0.12;
-        path = `M${fx(sx)} ${fx(sy)}Q${fx(mx)} ${fx(my)} ${fx(ex)} ${fx(ey)}`;
+        path2 = `M${fx(sx)} ${fx(sy)}Q${fx(mx)} ${fx(my)} ${fx(ex)} ${fx(ey)}`;
         spots = [0.5, 0.38, 0.62, 0.26, 0.74].map((k) => ({ x: (1 - k) ** 2 * sx + 2 * k * (1 - k) * mx + k * k * ex, y: (1 - k) ** 2 * sy + 2 * k * (1 - k) * my + k * k * ey }));
       }
       const kind = close ? 1 : 2;
       const pick = foamPoreSpot(spots, was === kind ? d.spot % 10 : -1, outlines, box, open || d.hover, d.room);
       d.spot = kind * 10 + pick;
       const px = spots[pick].x, py = spots[pick].y;
-      d.path = path;
+      d.path = path2;
       d.stalk = from ? `M${fx(from.x)} ${fx(from.y)}L${fx(px)} ${fx(py)}` : "";
       const o = d.alpha * (open ? 1 : 0.8 + 0.2 * Math.sin(t * 1.2 + a.phase));
-      d.thread.setAttribute("d", path + (d.room ? d.stalk : ""));
+      d.thread.setAttribute("d", path2 + (d.room ? d.stalk : ""));
       d.thread.style.opacity = fx(o * 0.85);
       d.thread.classList.toggle("open", open);
       d.pore.setAttribute("transform", `translate(${fx(px)} ${fx(py)}) scale(${fx(Math.max(0.7, sz))})`);
@@ -1524,8 +1524,8 @@ function createFoam(options) {
     for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
       if (c.g.contains(el)) continue;
       const mark = options.mark();
-      const card2 = mark?.closest("button");
-      if (card2?.contains(el)) return { kind: "main" };
+      const card = mark?.closest("button");
+      if (card?.contains(el)) return { kind: "main" };
       const g = el.closest(".theone-cell"), o = g && (cellAt(e.clientX, e.clientY, c, true) ?? cells.find((x) => x.g === g && x.mode === "live" && x.kind === "topic"));
       if (o && o !== c) {
         if (rail) continue;
@@ -2030,10 +2030,10 @@ function createFoam(options) {
         c.shownKey = key;
         c.lay = lay;
         c.label.textContent = "";
-        for (const line of lay.lines) {
+        for (const line2 of lay.lines) {
           const span2 = document.createElementNS(NS, "tspan");
           span2.setAttribute("x", "0");
-          span2.textContent = line;
+          span2.textContent = line2;
           c.label.appendChild(span2);
         }
         c.label.setAttribute("font-size", String(lay.font));
@@ -2361,8 +2361,8 @@ function mergeOutcomes(seen, merges) {
   }
   return out;
 }
-var post = async (path, body, signal) => {
-  const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal, cache: "no-store" });
+var post = async (path2, body, signal) => {
+  const response = await fetch(path2, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal, cache: "no-store" });
   return response.ok;
 };
 function modelFromCatalog(snapshot) {
@@ -2810,10 +2810,103 @@ function mountFoamHost(options) {
 // src/client-season.ts
 var halloween = (now2 = /* @__PURE__ */ new Date()) => now2.getMonth() === 9 && now2.getDate() >= 30;
 
+// src/client-tour.ts
+var ring = (x, y, r, attributes = "") => `<g class="theone-setup-a" ${attributes}><circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="currentColor" stroke-width="${Math.max(1.4, r * 0.16)}"/><circle cx="${x}" cy="${y}" r="${r * 0.34}" fill="currentColor"/></g>`;
+var picture = (art) => `<svg class="theone-tour" viewBox="0 0 220 110" fill="none" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round">${art}</svg>`;
+var ink = 'stroke="currentColor" stroke-width="1.7"';
+var line = (x, y, w, h3 = 5) => `<rect x="${x}" y="${y}" width="${w}" height="${h3}" rx="${h3 / 2}" fill="currentColor" opacity=".28"/>`;
+var glow = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="currentColor" opacity=".10"/>`;
+var route = (path2) => `<path d="${path2}" stroke="currentColor" stroke-width="1.5" opacity=".36" stroke-dasharray=".3 4.5"/>`;
+var bead = (path2) => `${route(path2)}<path class="theone-tour-bead" d="${path2}" pathLength="100" stroke="currentColor" stroke-width="7" stroke-dasharray=".05 110" opacity="0"/>`;
+var paper = (x, y) => `<g transform="translate(${x} ${y})" ${ink}>
+  <path d="M6 0h29l15 15v45a6 6 0 0 1-6 6H6a6 6 0 0 1-6-6V6a6 6 0 0 1 6-6Z" opacity=".72"/>
+  <path d="M35 0v11a4 4 0 0 0 4 4h11" opacity=".52"/></g>`;
+var bookList = (x, earlier) => `<g transform="translate(${x} 40)">
+  <rect x="0" y="0" width="74" height="61" rx="9" ${ink} opacity=".55"/>
+  ${[15, 31, 47].map((y, i) => `<circle cx="13" cy="${y}" r="2.1" fill="currentColor" opacity=".5"/>
+    ${line(22, y - 2.5, [39, 29, 43][i])}`).join("")}
+  ${earlier ? `<g class="theone-tour-match">
+    <rect x="19" y="9" width="45" height="12" rx="6" fill="currentColor" opacity=".14"/>
+    <path d="M24 15h35" ${ink}/></g>
+    <g class="theone-tour-found">${ring(13, 31, 6)}<path d="M24 31h25" ${ink}/></g>` : ""}
+</g>`;
+var newsPictures = {
+  // The previous paragraph remains above the request. The reply below contracts.
+  follow: picture(`${ring(31, 22, 10)}${line(53, 12, 105)}${line(53, 23, 90)}${line(53, 34, 53)}
+    ${route("M31 40V72")}
+    <g class="theone-tour-prompt">
+      <rect x="125" y="46" width="70" height="23" rx="11.5" fill="currentColor" opacity=".12"/>
+      <path d="M143 57.5h12m-4-4 4 4-4 4m26-4h-12m4-4-4 4 4 4" ${ink}/>
+    </g>
+    <g class="theone-tour-reply">${glow(31, 90, 16)}${ring(31, 90, 10)}
+      <g class="theone-tour-shorten">${line(53, 82, 105)}${line(53, 93, 72)}</g>
+    </g>`),
+  // A side trip to the weather, then the ending of the report is revised.
+  resume: picture(`${ring(25, 71, 12)}${route("M60 71H136")}
+    ${bead("M43 71H60C79 71 80 43 98 43S117 71 136 71H150")}
+    <g class="theone-tour-sun">${glow(98, 22, 19)}
+      <circle cx="98" cy="22" r="8" ${ink}/>
+      <path d="M98 6v4m0 24v4M82 22h4m24 0h4M86.7 10.7l2.8 2.8m17 17 2.8 2.8m0-22.6-2.8 2.8m-17 17-2.8 2.8" ${ink}/>
+    </g>
+    ${paper(157, 36)}${line(166, 54, 19, 4)}${line(166, 65, 32, 4)}${line(166, 75, 27, 4)}
+    <rect class="theone-tour-write" x="166" y="85" width="30" height="4" rx="2" fill="currentColor"/>
+  `),
+  // One detail locates the earlier of two lists. The answer is on the next line.
+  detail: picture(`${bookList(21, true)}${bookList(125, false)}
+    ${bead("M111 18H72Q60 18 60 31V48")}
+    <g class="theone-tour-prompt"><rect x="111" y="6" width="66" height="24" rx="12" fill="currentColor" opacity=".12"/>
+      <path d="M123 18h35" ${ink}/><circle cx="166" cy="18" r="2" fill="currentColor"/></g>`),
+  // The highlighted dates are copied into the letter. The coin stays behind.
+  borrow: picture(`<g ${ink}>
+      <rect x="15" y="14" width="64" height="52" rx="8" opacity=".72"/>
+      <path d="M15 29h64M30 9v10m34-10v10" opacity=".65"/>
+    </g>
+    ${[39, 54].map((y) => [27, 40, 53, 66].map((x) => `<circle cx="${x}" cy="${y}" r="2.3" fill="currentColor" opacity=".32"/>`).join("")).join("")}
+    <rect x="47" y="48" width="25" height="12" rx="6" fill="currentColor" opacity=".7"/>
+    <g opacity=".58"><circle cx="26" cy="88" r="10" ${ink}/><path d="m22 83 4 5 4-5m-8 5h8m-8 3h8m-4-3v6" ${ink}/>
+      ${line(45, 85, 30, 5)}</g>
+    ${route("M87 38Q112 27 137 37")}${paper(146, 18)}
+    ${line(156, 34, 17, 4)}${line(156, 63, 30, 4)}${line(156, 73, 21, 4)}
+    <g class="theone-tour-dates"><rect class="theone-tour-arc" x="156" y="46" width="25" height="11" rx="5.5" fill="currentColor" opacity=".78"/></g>`)
+};
+var tourCss = `
+.theone-tour-match,.theone-tour-found{transform-box:fill-box;transform-origin:center}
+.theone-tour-shorten,.theone-tour-write{transform-box:fill-box;transform-origin:left center}
+.theone-tour-shorten{transform:scaleX(.58)}
+.theone-tour-write{transform:scaleX(.68)}
+.theone-tour-sun,.theone-tour-dates,.theone-tour-prompt{transform-box:fill-box;transform-origin:center}
+@media(prefers-reduced-motion:no-preference){
+  .theone-tour [class^=theone-tour-]{animation:var(--tour-motion) 4.8s ease-in-out .25s infinite both}
+  .theone-setup-page[inert] .theone-tour [class^=theone-tour-]{animation-play-state:paused}
+  .theone-tour-prompt{--tour-motion:theone-tour-prompt}
+  .theone-tour-reply{--tour-motion:theone-tour-reply}
+  .theone-tour-shorten{--tour-motion:theone-tour-shorten}
+  .theone-tour-sun{--tour-motion:theone-tour-sun}
+  .theone-tour-bead{--tour-motion:theone-tour-bead}
+  .theone-tour-write{--tour-motion:theone-tour-write}
+  .theone-tour-match{--tour-motion:theone-tour-match}
+  .theone-tour-found{--tour-motion:theone-tour-found}
+  .theone-tour-dates{--tour-motion:theone-tour-dates}
+  .theone-tour-arc{--tour-motion:theone-tour-arc}
+}
+@keyframes theone-tour-prompt{0%,100%{opacity:0;transform:translateY(5px)}18%,90%{opacity:1;transform:none}}
+@keyframes theone-tour-reply{0%,22%,100%{opacity:0}35%,89%{opacity:1}}
+@keyframes theone-tour-shorten{0%,40%,100%{transform:scaleX(1)}62%,96%{transform:scaleX(.58)}}
+@keyframes theone-tour-sun{0%,22%,75%,100%{opacity:.5;transform:scale(.9)}41%,55%{opacity:1;transform:scale(1.12)}}
+@keyframes theone-tour-bead{0%,11%{opacity:0;stroke-dashoffset:0}20%{opacity:1}68%{opacity:1}75%,100%{opacity:0;stroke-dashoffset:-100}}
+@keyframes theone-tour-write{0%,57%,100%{transform:scaleX(1);opacity:.28}69%{transform:scaleX(0);opacity:.28}82%,94%{transform:scaleX(.68);opacity:1}}
+@keyframes theone-tour-match{0%,47%,100%{opacity:0}61%,94%{opacity:1}}
+@keyframes theone-tour-found{0%,61%,100%{opacity:0;transform:translateY(-5px)}77%,94%{opacity:1;transform:none}}
+@keyframes theone-tour-dates{0%,15%{opacity:0;transform:translateX(-109px)}22%{opacity:1;transform:translateX(-109px)}72%,90%{opacity:1;transform:none}100%{opacity:0;transform:none}}
+@keyframes theone-tour-arc{0%,22%{transform:translateY(2.5px)}47%{transform:translateY(-19px)}72%,100%{transform:none}}
+`;
+
+// src/whats-new.ts
+var TOUR_EDITION = "0.6.1";
+
 // src/client-setup.ts
 var escape = (text) => text.replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]);
 var multiline = (text) => escape(text).replace(/\n/g, "<br>");
-var ring = (x, y, r, attributes = "") => `<g class="theone-setup-a" ${attributes}><circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="currentColor" stroke-width="${Math.max(1.4, r * 0.16)}"/><circle cx="${x}" cy="${y}" r="${r * 0.34}" fill="currentColor"/></g>`;
 var heroes = {
   sort: (mode) => {
     const crumbs = [[30, 22], [192, 28], [22, 90], [200, 94], [64, 108], [160, 8]];
@@ -2837,35 +2930,11 @@ var icons = {
 var arrow = '<svg viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3 7h8m-3-3 3 3-3 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 var cell = (size) => `<svg class="theone-setup-cell" width="${size}" height="${size}" viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><circle fill="currentColor"/></svg>`;
 var notices = ["switch", "all", "hidden"];
-var card = (glow = "") => `<g class="theone-setup-a" ${glow}><rect x="44" y="2" width="132" height="24" rx="8" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".5"/>${ring(58, 14, 5.5)}<rect x="70" y="10.5" width="44" height="7" rx="3.5" fill="currentColor" opacity=".25"/></g>`;
-var halo = (x, y, r, delay = 0) => `<circle class="theone-setup-a theone-setup-halo" cx="${x}" cy="${y}" r="${r}" fill="currentColor" style="animation:theone-setup-glow 2.8s ${delay}s ease-in-out infinite;opacity:.08"/>`;
-var newsPictures = {
-  // Topics as cells clinging under the main-chat card: recent ones bigger, a busy one glowing.
-  cluster: () => `<svg viewBox="0 0 220 110">${card()}${halo(126, 52, 17)}
-    <g class="theone-setup-a" style="animation:theone-setup-pulse 3.2s ease-in-out infinite">${ring(100, 67, 17)}</g>
-    ${ring(126, 52, 12)}<g opacity=".6">${ring(114, 92, 11)}${ring(76, 80, 10)}</g><g opacity=".4">${ring(137, 73, 8)}${ring(76, 56, 7.5)}</g></svg>`,
-  // A message leaves the mark as a vesicle and lands in its topic; another candidate stays lit.
-  route: () => `<svg viewBox="0 0 220 110"><g class="theone-setup-a" style="animation:theone-setup-send 3.2s ease-in-out infinite">${ring(34, 56, 15)}</g>
-    <path d="M50 48C80 18 112 18 137 37" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="1.5 4.5" stroke-linecap="round" opacity=".35"/>
-    ${halo(150, 38, 19, 2.2)}<g class="theone-setup-a" style="animation:theone-setup-catch 3.2s ease-in-out infinite">${ring(150, 38, 13)}</g>
-    <circle class="theone-setup-a" cx="151" cy="64" r="17" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 3.5" style="animation:theone-setup-blink 3.2s ease-in-out infinite;opacity:0"/>
-    <g opacity=".7">${ring(151, 64, 12)}</g><g opacity=".45">${ring(173, 49, 10)}${ring(129, 58, 8)}</g>
-    <circle class="theone-setup-a theone-setup-ghost" cx="50" cy="48" r="4.5" fill="currentColor" style="animation:theone-setup-fly 3.2s ease-in-out infinite;opacity:0"/></svg>`,
-  // A cell lifted into the card (carry on there), another thrown out to the side (set aside for now).
-  drag: () => `<svg viewBox="0 0 220 110">${card('style="animation:theone-setup-take 4.4s ease-in-out infinite"')}
-    <g opacity=".6">${ring(90, 74, 13)}${ring(115, 66, 11)}${ring(103, 96, 9.5)}</g>
-    <g class="theone-setup-a" style="animation:theone-setup-lift 4.4s ease-in-out infinite">${ring(126, 88, 10)}</g>
-    <g class="theone-setup-a" style="animation:theone-setup-toss 4.4s ease-in infinite">${ring(136, 63, 8.5)}</g></svg>`,
-  // Main chat holds only the conversation; what each topic is doing lives on its cell beside it.
-  quiet: () => `<svg viewBox="0 0 220 110">${halo(30, 40, 15, 0.4)}${ring(30, 40, 10)}<g opacity=".5">${ring(46, 64, 8)}${ring(26, 72, 7)}</g>
-    <path d="M64 6v98" stroke="currentColor" stroke-width="1.2" opacity=".2"/>
-    ${[[128, 10, 76, 18, 9], [80, 40, 112, 8, 4], [80, 54, 84, 8, 4], [140, 74, 64, 18, 9], [80, 100, 96, 8, 4]].map(([x, y, w, h3, r], i) => `<rect class="theone-setup-a" x="${x}" y="${y}" width="${w}" height="${h3}" rx="${r}" fill="currentColor" style="animation:theone-setup-type 5.2s ${i * 0.45}s ease-out infinite;opacity:0;fill-opacity:${h3 > 10 ? 0.28 : 0.2}"/>`).join("")}</svg>`
-};
 var news = Object.keys(newsPictures);
 async function openSetup({ t, cellFrame, signal, onClose, newsOnly = false }) {
-  const read = async (path) => {
+  const read = async (path2) => {
     try {
-      const response = await fetch(path, { signal, cache: "no-store" });
+      const response = await fetch(path2, { signal, cache: "no-store" });
       return response.ok ? await response.json() : void 0;
     } catch {
       return void 0;
@@ -2875,9 +2944,9 @@ async function openSetup({ t, cellFrame, signal, onClose, newsOnly = false }) {
     read("/api/theone/catalog"),
     read("/api/theone/settings")
   ]);
-  if (signal.aborted) return;
+  if (signal.aborted || document.querySelector(".theone-setup")) return;
   const questions = [];
-  if (catalog && catalog.status.consent !== "granted") questions.push({ key: "sort", title: t("setup.sortTitle"), body: t("setup.sortBody"), pick: 1, options: [
+  if (catalog?.status.consent && catalog.status.consent !== "granted") questions.push({ key: "sort", title: t("setup.sortTitle"), body: t("setup.sortBody"), pick: 1, options: [
     { icon: "absorb", hero: 0, label: t("setup.sortYes"), hint: t("setup.sortYesHint") },
     { icon: "loose", hero: 1, label: t("setup.sortNo"), hint: t("setup.sortNoHint") }
   ] });
@@ -2900,53 +2969,55 @@ async function openSetup({ t, cellFrame, signal, onClose, newsOnly = false }) {
     <p class="theone-setup-hint" data-hint="${index}" aria-live="polite">${hint(q.options[q.pick])}</p>
     <div class="theone-setup-space"></div>${dots(index)}<button type="button" class="theone-setup-go" data-next>${escape(t("setup.continue"))}${arrow}</button>`;
   const newsDots = (at2) => `<div class="theone-setup-dots" aria-hidden="true">${news.map((_, i) => `<i data-on="${i === at2}"></i>`).join("")}</div>`;
-  const newsPage = (key, index, button) => `<div class="theone-setup-hero theone-setup-hero-big">${newsPictures[key]()}</div>
+  const newsPage = (key, index, button) => `<div class="theone-setup-hero theone-setup-hero-big">${newsPictures[key]}</div>
     <h2 class="theone-setup-title">${escape(t(`setup.new.${key}`))}</h2><p class="theone-setup-body">${escape(t(`setup.new.${key}Hint`))}</p>
     <div class="theone-setup-space"></div>${newsDots(index)}${button}`;
   const next = (label) => `<button type="button" class="theone-setup-go" data-next>${escape(label)}${arrow}</button>`;
-  const tour = news.map((key, i) => ({ kind: "news", step: i, html: newsPage(key, i, newsOnly && i === news.length - 1 ? `<button type="button" class="theone-setup-go" data-done>${escape(t("setup.finish"))}${arrow}</button>` : next(t("setup.continue"))) }));
   const pages = newsOnly ? [
-    { kind: "open", html: `<div class="theone-setup-hero theone-setup-hero-cell theone-setup-hero-news">${cell(80)}<span class="theone-setup-badge">${escape(t("setup.newBadge"))}</span></div>
+    { kind: "open", html: `<div class="theone-setup-hero theone-setup-hero-cell theone-setup-hero-news">${cell(80)}<span class="theone-setup-badge">${escape(t("setup.newBadge"))} ${TOUR_EDITION}</span></div>
      <h2 class="theone-setup-title">${escape(t("setup.newTitle"))}</h2><p class="theone-setup-body">${multiline(t("setup.newBody"))}</p><div class="theone-setup-space"></div>
      ${next(t("setup.newGo"))}<button type="button" class="theone-setup-later" data-later>${escape(t("setup.newSkip"))}</button>` },
-    ...tour
+    ...news.map((key, i) => ({ kind: "news", step: i, html: newsPage(key, i, i === news.length - 1 ? `<button type="button" class="theone-setup-go" data-done>${escape(t("setup.newDone"))}${arrow}</button>` : next(t("setup.newNext"))) }))
   ] : [
     { kind: "open", html: `<div class="theone-setup-hero theone-setup-hero-cell">${cell(92)}</div>
      <h2 class="theone-setup-title theone-setup-welcome">${escape(t("setup.welcome"))} <span class="theone-setup-brand"><span>The</span>One</span></h2>
      <p class="theone-setup-body">${multiline(t("setup.welcomeBody"))}</p><div class="theone-setup-space"></div>
      <button type="button" class="theone-setup-go" data-next>${escape(t("setup.start"))}${arrow}</button><button type="button" class="theone-setup-later" data-later>${escape(t("setup.later"))}</button>` },
     ...questions.map((q, i) => ({ kind: "question", step: i, html: question(q, i) })),
-    ...tour,
     { kind: "done", html: `<div class="theone-setup-hero theone-setup-hero-cell">${cell(92)}</div><h2 class="theone-setup-title">${escape(t("setup.doneTitle"))}</h2>
      <p class="theone-setup-body">${multiline(t("setup.doneBody"))}</p><p class="theone-setup-hint" data-status>${escape(t("setup.apps"))}</p><div class="theone-setup-space"></div>
      <button type="button" class="theone-setup-go" data-finish>${escape(t("setup.finish"))}${arrow}</button>` }
   ];
   const overlay = document.createElement("div");
+  if (newsOnly) overlay.dataset.whatsNew = TOUR_EDITION;
   overlay.className = "theone-setup";
   overlay.setAttribute("role", "dialog");
   overlay.setAttribute("aria-modal", "true");
   overlay.setAttribute("aria-label", t(newsOnly ? "setup.newsLabel" : "setup.label"));
   overlay.setAttribute("translate", "no");
   overlay.innerHTML = `<button type="button" class="theone-setup-back" data-back hidden>\u2039 ${escape(t("setup.back"))}</button><p class="theone-setup-sr" aria-live="polite"></p>
+    ${newsOnly ? `<button type="button" class="theone-setup-back" data-skip hidden>${escape(t("setup.newSkip"))}</button>` : ""}
     <div class="theone-setup-track">${pages.map((page) => `<section class="theone-setup-page"><div class="theone-setup-column">${page.html}</div></section>`).join("")}</div>`;
   const track = overlay.querySelector(".theone-setup-track"), back = overlay.querySelector("[data-back]");
   const sections = [...overlay.querySelectorAll(".theone-setup-page")], status = overlay.querySelector(".theone-setup-sr");
-  let at = 0, sawNews = false;
+  const skip = overlay.querySelector("[data-skip]");
+  let at = 0;
   const go = (index) => {
     at = index;
     const page = pages[index];
-    if (page.kind === "news" && page.step === news.length - 1) sawNews = true;
     track.style.transform = `translateX(${-100 * index}%)`;
     sections.forEach((section, i) => {
       section.inert = i !== index;
     });
+    animate();
     back.hidden = index === 0 || page.kind === "done";
+    if (skip) skip.hidden = index === 0 || index === pages.length - 1;
     sections[index].querySelector(".theone-setup-go")?.focus({ preventScroll: true });
     const title = sections[index].querySelector(".theone-setup-title")?.textContent ?? "";
     const where = page.kind === "news" ? t("setup.progressNews") : page.kind === "question" ? t("setup.progressSetup") : "";
     status.textContent = [title, where.replace("{n}", String((page.step ?? 0) + 1)).replace("{total}", String(page.kind === "news" ? news.length : questions.length))].filter(Boolean).join(" \xB7 ");
   };
-  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
   let frame = 0;
   const paint = (time) => {
     const pose = cellFrame(time);
@@ -2957,43 +3028,50 @@ async function openSetup({ t, cellFrame, signal, onClose, newsOnly = false }) {
       svg.children[1].setAttribute("r", pose.r.toFixed(3));
     }
   };
-  paint(0);
-  if (!still) {
+  const animate = () => {
+    cancelAnimationFrame(frame);
+    if (pages[at].kind !== "open" && pages[at].kind !== "done") return;
+    paint(0);
+    if (motion.matches) return;
     let time = 0, last = performance.now();
     frame = requestAnimationFrame(function step(now2) {
       time += Math.min(0.05, (now2 - last) / 1e3) * 0.7;
-      last = now2;
       paint(time);
+      last = now2;
       frame = requestAnimationFrame(step);
     });
-  }
+  };
+  motion.addEventListener("change", animate);
   const before = document.activeElement;
   const behind = [...document.body.children].filter((el) => el instanceof HTMLElement && el !== overlay && !el.inert);
   let closed = false;
-  const close = (finished = false) => {
+  const close = () => {
     if (closed) return;
     closed = true;
     cancelAnimationFrame(frame);
+    signal.removeEventListener("abort", close);
+    motion.removeEventListener("change", animate);
     document.removeEventListener("keydown", keydown, true);
     for (const el of behind) el.inert = false;
     overlay.remove();
     if (before?.isConnected) before.focus({ preventScroll: true });
-    onClose({ finished, sawNews });
+    onClose();
   };
   const keydown = (event) => {
     if (event.key === "Escape") {
       event.preventDefault();
+      event.stopPropagation();
       close();
       return;
     }
     if (event.key !== "Tab") return;
-    const stops = [...back.hidden ? [] : [back], ...sections[at].querySelectorAll("button:not([disabled])")];
+    const stops = [...back.hidden ? [] : [back], ...skip && !skip.hidden ? [skip] : [], ...sections[at].querySelectorAll("button:not([disabled])")];
     if (!stops.length) return;
     const index = stops.indexOf(document.activeElement);
     event.preventDefault();
     stops[index < 0 ? event.shiftKey ? stops.length - 1 : 0 : (index + (event.shiftKey ? stops.length - 1 : 1)) % stops.length].focus();
   };
-  signal.addEventListener("abort", () => close(), { once: true });
+  signal.addEventListener("abort", close, { once: true });
   const finish = async (button) => {
     button.disabled = true;
     let failed = false;
@@ -3031,7 +3109,7 @@ async function openSetup({ t, cellFrame, signal, onClose, newsOnly = false }) {
       button.setAttribute("data-later", "");
       return;
     }
-    close(true);
+    close();
   };
   overlay.addEventListener("click", (event) => {
     const button = event.target.closest("button");
@@ -3048,8 +3126,7 @@ async function openSetup({ t, cellFrame, signal, onClose, newsOnly = false }) {
       hintLine.classList.add("theone-setup-fade");
     } else if ("next" in button.dataset) go(at + 1);
     else if ("back" in button.dataset) go(at - 1);
-    else if ("later" in button.dataset) close();
-    else if ("done" in button.dataset) close(true);
+    else if ("later" in button.dataset || "done" in button.dataset || "skip" in button.dataset) close();
     else if ("finish" in button.dataset) void finish(button);
   });
   overlay.addEventListener("keydown", (event) => {
@@ -3071,6 +3148,7 @@ var setupCss = `
   --s-ac:#a75b1e;--s-tint:#fff5ec;--s-line:#eed3bb;--s-glow:0 0 22px 4px #ff6b001c;
   position:fixed;inset:0;z-index:10050;overflow:hidden;background:var(--s-bg);color:var(--s-tx);font-family:var(--dsw-font-family,inherit);animation:theone-setup-in .28s ease}
 [data-ds-dark-theme] .theone-setup{--s-ac:#93c8f3;--s-tint:#1d2a37;--s-line:#344d64;--s-glow:0 0 22px 4px #80bae91c}
+.theone-setup[data-whats-new]{--s-mu:var(--dsw-alias-label-secondary,#626672);--s-cap:var(--s-mu)}
 @keyframes theone-setup-in{from{opacity:0}}
 .theone-setup-track{display:flex;height:100%;transition:transform .5s cubic-bezier(.32,.72,0,1)}
 .theone-setup-page{flex:0 0 100%;height:100%;box-sizing:border-box;padding:48px 24px 32px;display:flex;align-items:center;justify-content:center;overflow:auto}
@@ -3078,10 +3156,11 @@ var setupCss = `
 .theone-setup-column{width:min(400px,100%);height:min(580px,100%);display:flex;flex-direction:column;align-items:center}
 .theone-setup-back{all:unset;position:absolute;left:20px;top:16px;z-index:1;cursor:pointer;color:var(--s-cap);font-size:13px;line-height:20px;padding:4px 8px;border-radius:8px}
 .theone-setup-back:hover{color:var(--s-tx)}.theone-setup-back[hidden]{display:none}
+.theone-setup-back[data-skip]{left:auto;right:20px}
 .theone-setup-hero{flex:none;width:100%;height:150px;display:flex;align-items:center;justify-content:center;color:var(--s-ac)}
 .theone-setup-hero>svg{width:220px;height:110px;overflow:visible}
 .theone-setup-hero-cell svg{overflow:visible}
-.theone-setup-hero-big{height:210px}.theone-setup-hero-big>svg{width:330px;height:165px}
+.theone-setup-hero-big{height:210px}.theone-setup-hero-big>svg{width:min(330px,100%);height:auto}
 .theone-setup-hero-news{flex-direction:column;gap:16px}
 .theone-setup-badge{font-size:12px;line-height:18px;color:var(--s-ac);background:var(--s-tint);box-shadow:inset 0 0 0 .5px var(--s-line);border-radius:6px;padding:2px 9px;margin-bottom:14px}
 .theone-setup-title{font-size:26px;font-weight:500;letter-spacing:-.6px;line-height:1.3;margin:8px 0 8px;text-wrap:balance;text-align:center;color:var(--s-tx)}
@@ -3113,19 +3192,103 @@ var setupCss = `
 @keyframes theone-setup-slide{0%{opacity:0;transform:translateX(-10px)}12%,82%{opacity:1;transform:none}94%,100%{opacity:0}}
 @keyframes theone-setup-pop{0%,20%{opacity:0;transform:scale(.4)}32%,85%{opacity:1;transform:scale(1)}95%,100%{opacity:0}}
 @keyframes theone-setup-type{0%{opacity:0;transform:translateY(5px)}10%,88%{opacity:1;transform:none}98%,100%{opacity:0}}
-/* The "what is new" pictures: a vesicle flying from the mark into its topic (the curve sampled), the topic catching it, a candidate left lit, a cell lifted into the card, one thrown aside. */
-@keyframes theone-setup-fly{0%{opacity:0;transform:translate(0,0) scale(.6)}8%{opacity:1;transform:translate(4px,-4px) scale(1)}25%{transform:translate(22.7px,-17.1px)}40%{transform:translate(45.4px,-24.3px)}55%{transform:translate(67.1px,-22.8px)}68%{opacity:.9;transform:translate(87px,-14px) scale(.5)}74%,100%{opacity:0;transform:translate(87px,-14px) scale(.3)}}
-@keyframes theone-setup-send{0%,100%{transform:scale(1)}6%{transform:scale(1.1)}16%{transform:scale(1)}}
-@keyframes theone-setup-catch{0%,64%{transform:scale(1)}72%{transform:scale(1.13)}84%,100%{transform:scale(1)}}
-@keyframes theone-setup-blink{0%,30%{opacity:0}42%,80%{opacity:.55}92%,100%{opacity:0}}
-@keyframes theone-setup-glow{0%,100%{opacity:.05}50%{opacity:.2}}
-@keyframes theone-setup-lift{0%,8%{opacity:1;transform:none}40%{opacity:1;transform:translate(-30px,-66px) scale(.75)}48%,100%{opacity:0;transform:translate(-30px,-70px) scale(.5)}}
-@keyframes theone-setup-take{0%,36%{transform:none}44%{transform:scale(1.04)}54%,100%{transform:none}}
-@keyframes theone-setup-toss{0%,58%{opacity:1;transform:none}82%{opacity:0;transform:translate(64px,-14px) rotate(25deg) scale(.8)}100%{opacity:0;transform:translate(64px,-14px) scale(.8)}}
-@media(prefers-reduced-motion:reduce){.theone-setup,.theone-setup-track{animation:none;transition:none}.theone-setup-a{animation:none!important;opacity:1!important}
-  .theone-setup-a.theone-setup-halo{opacity:.12!important}.theone-setup-a.theone-setup-ghost{opacity:0!important}}
+${tourCss}
+@media(prefers-reduced-motion:reduce){.theone-setup,.theone-setup *{animation:none!important;transition:none!important}.theone-setup-a{opacity:1!important}}
+@media(max-height:570px){
+  .theone-setup-page{padding:40px 20px 22px}
+  .theone-setup-hero-big{height:clamp(100px,30vh,165px)}
+  .theone-setup-hero-big>svg{max-height:100%}
+  .theone-setup-body{margin-bottom:12px}
+  .theone-setup-space{min-height:10px}
+}
+@media(max-height:420px){
+  .theone-setup[data-whats-new] .theone-setup-page{padding:36px 16px 16px}
+  .theone-setup[data-whats-new] .theone-setup-hero{height:clamp(76px,29vh,120px);gap:6px}
+  .theone-setup-hero-news>svg{height:min(19vh,76px)}
+  .theone-setup-badge{margin-bottom:0}
+  .theone-setup[data-whats-new] .theone-setup-title{font-size:22px;margin:6px 0}
+  .theone-setup[data-whats-new] .theone-setup-dots{margin-bottom:12px}
+}
 .theone-setup-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 `;
+
+// src/client-whats-new.ts
+var path = "/api/theone/whats-new";
+function ready() {
+  if (document.hidden || !document.hasFocus()) return false;
+  const editor = document.activeElement?.closest('input,textarea,[contenteditable]:not([contenteditable="false"])');
+  if (editor && ("value" in editor ? String(editor.value) : editor.textContent)?.trim()) return false;
+  return ![...document.querySelectorAll('dialog[open], [aria-modal="true"], [role="dialog"], .theone-context-menu')].some((element) => element.getClientRects().length);
+}
+function whatsNew(signal, show) {
+  let active = false, busy = false, retired = false, won = false;
+  let observer;
+  const claim = async () => {
+    const response = await fetch(path, {
+      method: "POST",
+      signal,
+      cache: "no-store",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ edition: TOUR_EDITION })
+    });
+    return response.ok && (await response.json()).show === true;
+  };
+  const stop = () => {
+    if (!observer) return;
+    observer.disconnect();
+    observer = void 0;
+    window.removeEventListener("focus", check);
+    document.removeEventListener("visibilitychange", check);
+    document.removeEventListener("focusout", check);
+  };
+  const retire = () => {
+    retired = true;
+    stop();
+  };
+  const eligible = () => active && !retired && !signal.aborted && ready();
+  async function check() {
+    if (busy || !eligible()) return;
+    busy = true;
+    try {
+      if (!won) {
+        const response = await fetch(path, { signal, cache: "no-store" });
+        if (!response.ok) return stop();
+        if ((await response.json()).pending !== TOUR_EDITION) return retire();
+        if (!eligible()) return;
+        won = await claim();
+        if (!won) return retire();
+      }
+      if (!eligible()) return;
+      retire();
+      show();
+    } catch {
+      stop();
+    } finally {
+      busy = false;
+    }
+  }
+  signal.addEventListener("abort", retire, { once: true });
+  return {
+    visit(inMainChat) {
+      if (retired || signal.aborted || active === inMainChat) return;
+      active = inMainChat;
+      if (!active) return stop();
+      window.addEventListener("focus", check);
+      document.addEventListener("visibilitychange", check);
+      document.addEventListener("focusout", check);
+      observer = new MutationObserver(check);
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "open", "aria-hidden"] });
+      void check();
+    },
+    replay(button) {
+      if (signal.aborted) return;
+      if (!retired && !won) void claim().catch(() => {
+      });
+      retire();
+      show(button);
+    }
+  };
+}
 
 // src/client-locales.ts
 var zh = {
@@ -3164,7 +3327,7 @@ var zh = {
   "tasks.state.cancelled": "\u5DF2\u53D6\u6D88",
   "gateway.title": "TheOne \xB7 \u4E3B\u804A\u5929",
   "gateway.label": "\u4E3B\u804A\u5929",
-  "gateway.subtitle": "\u4ECE\u8FD9\u91CC\u7EE7\u7EED\u804A",
+  "gateway.subtitle": "\u60F3\u5230\u54EA\uFF0C\u8BF4\u5230\u54EA",
   "gateway.opening": "\u6B63\u5728\u6253\u5F00 TheOne \u4E3B\u804A\u5929\u2026",
   "gateway.error": "\u4E3B\u804A\u5929\u6682\u65F6\u65E0\u6CD5\u6253\u5F00\uFF0C\u8BF7\u68C0\u67E5 DSH \u8FDE\u63A5\u548C TheOne \u63D2\u4EF6\u72B6\u6001\u3002",
   "retry": "\u91CD\u8BD5",
@@ -3553,22 +3716,25 @@ var zh = {
   "setup.tagAllHint": "\u6BCF\u6761\u6D88\u606F\u65C1\u90FD\u6807\u51FA\u6240\u5C5E\u8BDD\u9898\uFF0C\u6E05\u695A\u770B\u5230\u6BCF\u53E5\u8BDD\u7684\u53BB\u5411\u3002",
   "setup.tagNone": "\u4E0D\u63D0\u793A",
   "setup.tagNoneHint": "\u5BF9\u8BDD\u754C\u9762\u4FDD\u6301\u7B80\u6D01\uFF0CTheOne \u5728\u540E\u53F0\u5B89\u9759\u5730\u6574\u7406\u3002",
+  "setup.newMenu": "\u65B0\u7248\u4ECB\u7ECD",
   "setup.newBadge": "\u65B0\u7248\u672C",
   "setup.newTitle": "TheOne \u6709\u54EA\u4E9B\u65B0\u53D8\u5316",
-  "setup.newBody": "\u8BDD\u9898\u53D8\u6210\u4E86\u4E3B\u804A\u5929\u4E0B\u9762\u7684\u4E00\u56E2\u7EC6\u80DE\u3002\n\u82B1\u534A\u5206\u949F\u770B\u770B\u600E\u4E48\u7528\u3002",
+  "setup.newBody": "\u5728\u4E00\u4E2A\u804A\u5929\u91CC\uFF0C\u60F3\u5230\u54EA\uFF0C\u8BF4\u5230\u54EA\u3002",
   "setup.newGo": "\u770B\u770B",
-  "setup.newsLabel": "TheOne \u65B0\u7248\u672C\u4ECB\u7ECD",
+  "setup.newsLabel": "TheOne \u65B0\u7248\u4ECB\u7ECD",
   "setup.progressNews": "\u529F\u80FD\u4ECB\u7ECD {n}/{total}",
   "setup.progressSetup": "\u8BBE\u7F6E {n}/{total}",
-  "setup.newSkip": "\u4EE5\u540E\u518D\u8BF4",
-  "setup.new.cluster": "\u8BDD\u9898\u90FD\u5728\u4E3B\u804A\u5929\u4E0B\u9762",
-  "setup.new.clusterHint": "\u6BCF\u4E2A\u8BDD\u9898\u662F\u4E00\u9897\u7EC6\u80DE\uFF0C\u6324\u5728\u4E3B\u804A\u5929\u5361\u7247\u4E0B\u9762\u3002\u6700\u8FD1\u7528\u8FC7\u7684\u66F4\u5927\uFF0C\u6B63\u5728\u505A\u4E8B\u7684\u4F1A\u53D1\u5149\uFF1B\u70B9\u4E00\u4E0B\u5C31\u80FD\u770B\u5B83\u5728\u505A\u4EC0\u4E48\u3002",
-  "setup.new.route": "\u8BF4\u4E00\u53E5\u8BDD\uFF0C\u770B\u5B83\u53BB\u4E86\u54EA",
-  "setup.new.routeHint": "\u6BCF\u53E5\u8BDD\u4F1A\u98DE\u8FDB\u5BF9\u5E94\u7684\u8BDD\u9898\uFF0C\u65B0\u7684\u4E8B\u4F1A\u4ECE\u4E3B\u804A\u5929\u91CC\u5206\u51FA\u4E00\u4E2A\u65B0\u8BDD\u9898\u3002\u62FF\u4E0D\u51C6\u65F6\uFF0C\u5019\u9009\u8BDD\u9898\u4F1A\u4EAE\u7740\uFF1B\u70B9\u5F00\u5B83\uFF0C\u5728\u8BE6\u60C5\u91CC\u5C31\u80FD\u628A\u6D88\u606F\u6362\u8FC7\u53BB\u3002",
-  "setup.new.drag": "\u62D6\u4E00\u4E0B\u5C31\u80FD\u6574\u7406",
-  "setup.new.dragHint": "\u628A\u7EC6\u80DE\u62D6\u5230\u4E3B\u804A\u5929\u5361\u7247\u4E0A\uFF0C\u5C31\u63A5\u7740\u804A\u5B83\uFF1B\u62D6\u5230\u53E6\u4E00\u9897\u4E0A\u505C\u4E00\u4E0B\u518D\u677E\u624B\uFF0C\u5C31\u5408\u5E76\uFF0C\u53EF\u4EE5\u64A4\u9500\uFF1B\u7529\u51FA\u4FA7\u8FB9\u680F\uFF0C\u5C31\u5148\u653E\u4E00\u8FB9\u3002",
-  "setup.new.quiet": "\u804A\u5929\u91CC\u53EA\u6709\u5BF9\u8BDD",
-  "setup.new.quietHint": "\u5206\u5230\u54EA\u4E2A\u8BDD\u9898\u3001\u6B63\u5728\u505A\u4EC0\u4E48\uFF0C\u90FD\u5728\u7EC6\u80DE\u4E0A\u770B\u3002\u4E3B\u804A\u5929\u91CC\u8981\u4E0D\u8981\u63D0\u793A\u8BDD\u9898\u5207\u6362\uFF0C\u7531\u8BBE\u7F6E\u91CC\u7684\u300C\u8BDD\u9898\u63D0\u793A\u300D\u51B3\u5B9A\u3002",
+  "setup.newSkip": "\u8DF3\u8FC7",
+  "setup.newNext": "\u4E0B\u4E00\u9875",
+  "setup.newDone": "\u77E5\u9053\u4E86",
+  "setup.new.follow": "\u6587\u6848\u521A\u5199\u597D",
+  "setup.new.followHint": "\u300C\u6709\u70B9\u957F\uFF0C\u518D\u77ED\u70B9\u3002\u300D",
+  "setup.new.resume": "\u5199\u5468\u62A5\uFF0C\u987A\u53E3\u95EE\u4E86\u5929\u6C14",
+  "setup.new.resumeHint": "\u300C\u6700\u540E\u4E00\u6BB5\u522B\u90A3\u4E48\u6B63\u5F0F\u3002\u300D",
+  "setup.new.detail": "\u4E24\u4EFD\u4E66\u5355",
+  "setup.new.detailHint": "\u300C\u300A\u6C99\u4E18\u300B\u4E0B\u9762\u90A3\u672C\u53EB\u4EC0\u4E48\uFF1F\u300D",
+  "setup.new.borrow": "\u884C\u7A0B\u5B9A\u4E86",
+  "setup.new.borrowHint": "\u300C\u7528\u90A3\u51E0\u5929\u5199\u5F20\u8BF7\u5047\u6761\u3002\u300D",
   "setup.doneTitle": "\u4E00\u5207\u5C31\u7EEA",
   "setup.doneBody": "\u73B0\u5728\uFF0C\u76F4\u63A5\u8BF4\u51FA\u4F60\u60F3\u505A\u7684\u4E8B\u5427\u3002\n\u4EE5\u4E0A\u8BBE\u7F6E\u968F\u65F6\u53EF\u4EE5\u5728 TheOne \u8BBE\u7F6E\u4E2D\u66F4\u6539\u3002",
   "setup.apps": "\u8FD8\u53EF\u4EE5\u5728 TheOne \u8BBE\u7F6E\u91CC\u8FDE\u63A5\u5FAE\u4FE1\u3001Telegram \u6216 iMessage\u3002",
@@ -3666,7 +3832,7 @@ var en = {
   "tasks.state.cancelled": "Cancelled",
   "gateway.title": "TheOne \xB7 Main chat",
   "gateway.label": "Main chat",
-  "gateway.subtitle": "Pick up the conversation",
+  "gateway.subtitle": "One chat for everything",
   "gateway.opening": "Opening TheOne main chat\u2026",
   "gateway.error": "Main chat could not open. Check your DSH connection and TheOne plugin status.",
   "retry": "Retry",
@@ -4055,22 +4221,25 @@ var en = {
   "setup.tagAllHint": "Every message shows its topic, so you can see exactly where each one went.",
   "setup.tagNone": "None",
   "setup.tagNoneHint": "The conversation stays clean while TheOne organizes quietly in the background.",
+  "setup.newMenu": "What's New",
   "setup.newBadge": "New version",
   "setup.newTitle": "What's new in TheOne",
-  "setup.newBody": "Your topics are now a cluster of cells under main chat.\nTake half a minute to see how it works.",
+  "setup.newBody": "One chat, wherever the conversation goes.",
   "setup.newGo": "Show me",
   "setup.newsLabel": "What's new in TheOne",
   "setup.progressNews": "Tour {n} of {total}",
   "setup.progressSetup": "Setup {n} of {total}",
-  "setup.newSkip": "Later",
-  "setup.new.cluster": "Every topic under main chat",
-  "setup.new.clusterHint": "Each topic is a cell clinging under the main-chat card. Recent ones are bigger, busy ones glow; click one to see what it is doing.",
-  "setup.new.route": "See where each message goes",
-  "setup.new.routeHint": "Each message flies into its topic, and something new buds off main chat as a new topic. When TheOne was unsure, the other candidates stay lit; open one and move the message there from its details.",
-  "setup.new.drag": "Drag to organise",
-  "setup.new.dragHint": "Drag a cell onto the main-chat card to carry on with it; hold it on another for a moment and let go to merge them, with undo; throw it out of the sidebar to set it aside.",
-  "setup.new.quiet": "Only the conversation in chat",
-  "setup.new.quietHint": "Which topic a message went to and what is running show on the cells. Whether main chat also notes topic switches is up to Topic notices in the settings.",
+  "setup.newSkip": "Skip",
+  "setup.newNext": "Next",
+  "setup.newDone": "Got it",
+  "setup.new.follow": "The first draft is in",
+  "setup.new.followHint": "\u201CA bit long. Can you trim it?\u201D",
+  "setup.new.resume": "A weather check mid-report",
+  "setup.new.resumeHint": "\u201CMake the last paragraph less formal.\u201D",
+  "setup.new.detail": "Two reading lists",
+  "setup.new.detailHint": "\u201CWhat came after Dune?\u201D",
+  "setup.new.borrow": "Just the trip dates",
+  "setup.new.borrowHint": "\u201CUse those dates to draft a leave request.\u201D",
   "setup.doneTitle": "You're all set",
   "setup.doneBody": "Now just say what you want to do.\nYou can change these any time in TheOne settings.",
   "setup.apps": "You can also connect WeChat, Telegram or iMessage in TheOne settings.",
@@ -4633,19 +4802,19 @@ var qrcode = function(typeNumber, errorCorrectionLevel) {
     const white = Array(cellSize + 1).join("\u2588\u2588");
     const black = Array(cellSize + 1).join("  ");
     let ascii = "";
-    let line = "";
+    let line2 = "";
     for (y = 0; y < size; y += 1) {
       r = Math.floor((y - min) / cellSize);
-      line = "";
+      line2 = "";
       for (x = 0; x < size; x += 1) {
         p = 1;
         if (min <= x && x < max && min <= y && y < max && _this.isDark(r, Math.floor((x - min) / cellSize))) {
           p = 0;
         }
-        line += p ? white : black;
+        line2 += p ? white : black;
       }
       for (r = 0; r < cellSize; r += 1) {
-        ascii += line + "\n";
+        ascii += line2 + "\n";
       }
     }
     return ascii.substring(0, ascii.length - 1);
@@ -6115,14 +6284,14 @@ function apply(ctx) {
     const backdrop = document.createElement("div");
     backdrop.className = "theone-dialog-backdrop";
     backdrop.setAttribute("translate", "no");
-    const card2 = document.createElement("div");
-    card2.className = "theone-dialog";
-    card2.setAttribute("role", "dialog");
-    card2.setAttribute("aria-modal", "true");
+    const card = document.createElement("div");
+    card.className = "theone-dialog";
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-modal", "true");
     const title = document.createElement("h2");
     title.id = "theone-dialog-title";
     title.textContent = t("age.title");
-    card2.setAttribute("aria-labelledby", title.id);
+    card.setAttribute("aria-labelledby", title.id);
     const paragraph = (text, className) => {
       const p = document.createElement("p");
       p.textContent = text;
@@ -6130,8 +6299,8 @@ function apply(ctx) {
       return p;
     };
     const version = status.waiting?.version ?? status.latest ?? "";
-    card2.append(title, paragraph(t("age.why", { version })), paragraph(t(status.canExempt ? "age.allowHow" : "age.cannot")));
-    if (status.waiting) card2.append(paragraph(t("age.readyAt", { time: new Date(status.waiting.readyAt).toLocaleString(localeSnapshot().active, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) }), "theone-dialog-note"));
+    card.append(title, paragraph(t("age.why", { version })), paragraph(t(status.canExempt ? "age.allowHow" : "age.cannot")));
+    if (status.waiting) card.append(paragraph(t("age.readyAt", { time: new Date(status.waiting.readyAt).toLocaleString(localeSnapshot().active, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) }), "theone-dialog-note"));
     const footer = document.createElement("div");
     footer.className = "theone-dialog-actions";
     const button = (text, primary, act) => {
@@ -6159,8 +6328,8 @@ function apply(ctx) {
       setUpdate({ ...status, state: "installing", error: void 0 });
       void readUpdate("POST", { allowFresh: true });
     }) : void 0;
-    card2.append(footer);
-    backdrop.append(card2);
+    card.append(footer);
+    backdrop.append(card);
     backdrop.addEventListener("pointerdown", (event) => {
       if (event.target === backdrop) close();
     });
@@ -6173,14 +6342,14 @@ function apply(ctx) {
     const backdrop = document.createElement("div");
     backdrop.className = "theone-dialog-backdrop";
     backdrop.setAttribute("translate", "no");
-    const card2 = document.createElement("div");
-    card2.className = "theone-dialog theone-feedback";
-    card2.setAttribute("role", "dialog");
-    card2.setAttribute("aria-modal", "true");
+    const card = document.createElement("div");
+    card.className = "theone-dialog theone-feedback";
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-modal", "true");
     const title = document.createElement("h2");
     title.id = "theone-feedback-title";
     title.textContent = t(messageId ? "feedback.titleMessage" : "feedback.title");
-    card2.setAttribute("aria-labelledby", title.id);
+    card.setAttribute("aria-labelledby", title.id);
     const intro = document.createElement("p");
     intro.textContent = t("feedback.intro");
     const description = document.createElement("textarea");
@@ -6312,8 +6481,8 @@ function apply(ctx) {
     include.addEventListener("change", () => {
       void load();
     });
-    card2.append(title, intro, description, contact, ...messageId ? [includeLabel] : [], preview, privacy, status, footer);
-    backdrop.append(card2);
+    card.append(title, intro, description, contact, ...messageId ? [includeLabel] : [], preview, privacy, status, footer);
+    backdrop.append(card);
     backdrop.addEventListener("pointerdown", (event) => {
       if (event.target === backdrop && !description.value.trim()) close();
     });
@@ -6452,12 +6621,12 @@ function apply(ctx) {
   const fix = (value) => value.toFixed(3);
   const closedCurve = (points) => {
     const n = points.length;
-    let path = `M${fix(points[0][0])} ${fix(points[0][1])}`;
+    let path2 = `M${fix(points[0][0])} ${fix(points[0][1])}`;
     points.forEach((p1, i) => {
       const p0 = points[(i + n - 1) % n], p2 = points[(i + 1) % n], p3 = points[(i + 2) % n];
-      path += `C${fix(p1[0] + (p2[0] - p0[0]) / 6)} ${fix(p1[1] + (p2[1] - p0[1]) / 6)} ${fix(p2[0] - (p3[0] - p1[0]) / 6)} ${fix(p2[1] - (p3[1] - p1[1]) / 6)} ${fix(p2[0])} ${fix(p2[1])}`;
+      path2 += `C${fix(p1[0] + (p2[0] - p0[0]) / 6)} ${fix(p1[1] + (p2[1] - p0[1]) / 6)} ${fix(p2[0] - (p3[0] - p1[0]) / 6)} ${fix(p2[1] - (p3[1] - p1[1]) / 6)} ${fix(p2[0])} ${fix(p2[1])}`;
     });
-    return `${path}Z`;
+    return `${path2}Z`;
   };
   const cellFrame = (t2, pace = cellWaves) => {
     const { sin, cos, PI } = Math;
@@ -6523,6 +6692,17 @@ function apply(ctx) {
     );
   }
   const symbol = (state, spooky = false) => (0, import_react2.createElement)(CellSymbol, { state, spooky });
+  const tour = whatsNew(lifetime.signal, (button) => {
+    void openSetup({
+      t: (key) => t(key),
+      cellFrame,
+      signal: lifetime.signal,
+      newsOnly: true,
+      onClose: () => {
+        if (button?.isConnected) button.focus();
+      }
+    });
+  });
   function SidebarEntry({ size }) {
     const t2 = useText();
     const marker = (0, import_react2.useRef)(null);
@@ -6537,7 +6717,7 @@ function apply(ctx) {
     const id = (0, import_react2.useSyncExternalStore)(navigation.subscribe, navigation.getSnapshot);
     const sessions = (0, import_react2.useSyncExternalStore)(ctx.sessions.list.subscribe, ctx.sessions.list.getSnapshot);
     const panel = (0, import_react2.useSyncExternalStore)(ctx.layout.panelInfo.subscribe, ctx.layout.panelInfo.getSnapshot);
-    const active = panel.activePanelId === panelId || panel.activePanelId === null && !!id && !!sessions.byId[id]?.retainedBy.mainView;
+    const active = panel.activePanelId === panelId || panel.activePanelId === null && !!id && !!sessions.byId[id]?.retainedBy?.mainView;
     const spooky = halloween();
     (0, import_react2.useEffect)(() => {
       const button = marker.current?.closest("button");
@@ -6606,6 +6786,14 @@ function apply(ctx) {
           close();
           ctx.layout.selectPanel(catalogPanelId);
         });
+        const news2 = document.createElement("button");
+        news2.type = "button";
+        news2.setAttribute("role", "menuitem");
+        news2.textContent = t2("setup.newMenu");
+        news2.addEventListener("click", () => {
+          close();
+          tour.replay(button);
+        });
         const bubbles = document.createElement("button");
         bubbles.type = "button";
         bubbles.setAttribute("role", "menuitem");
@@ -6619,7 +6807,7 @@ function apply(ctx) {
           setShowTopics(!showTopics);
           button.focus();
         });
-        menu.append(item, setup, topics, bubbles);
+        menu.append(item, setup, topics, bubbles, news2);
         document.body.append(menu);
         const bounds = menu.getBoundingClientRect();
         menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - bounds.width - 8))}px`;
@@ -6991,6 +7179,10 @@ ${body}` }, (0, import_react2.createElement)("strong", null, title), " ", body),
       (0, import_react2.createElement)("button", { type: "button", className: "theone-notice-close", "aria-label": t2("notice.close"), title: t2("notice.close"), onClick: () => dismissNotice(notice.id) }, icon("close", 14))
     );
   }
+  function WelcomeMark({ directory }) {
+    const state = (0, import_react2.useSyncExternalStore)((listener) => directory.subscribe(listener), () => directory.getSnapshot());
+    return (state.pending ?? state.current)?.provider === "theone" ? (0, import_react2.createElement)("span", { className: "theone-welcome-mark", hidden: true }) : null;
+  }
   ctx.inject(["slots", "modelDirectories"], (scope) => {
     const slots = scope.slots;
     slots.inject("conversation.input.right", () => slots.register({
@@ -6999,6 +7191,15 @@ ${body}` }, (0, import_react2.createElement)("strong", null, title), " ", body),
       order: 100,
       inject: (sessionId) => ({ directory: scope.modelDirectories.directoryFor(sessionId).store })
     }, BackgroundModel));
+    slots.inject("conversation.chat.turnTail", () => slots.register(
+      {
+        name: "conversation.chat.turnTail",
+        id: "theone.welcome",
+        order: 10,
+        inject: (sessionId) => ({ directory: scope.modelDirectories.directoryFor(sessionId).store })
+      },
+      ({ directory, turn }) => turn.turn === 1 ? (0, import_react2.createElement)(WelcomeMark, { directory }) : null
+    ));
   });
   function GatewayPanel() {
     const t2 = useText();
@@ -7042,7 +7243,7 @@ ${body}` }, (0, import_react2.createElement)("strong", null, title), " ", body),
     const waiting = !!status?.waiting && !status.available && !status.state;
     const busy = status?.state === "installing" || status?.state === "reloading";
     const pending = !!status && (status.available || waiting || !!status.state);
-    const line = checking ? t2("settings.updateChecking") : failed ? t2("settings.updateCheckFailed") : !status ? t2("settings.updateUnknown") : pending ? updateHint(status) : t2("settings.updateLatest");
+    const line2 = checking ? t2("settings.updateChecking") : failed ? t2("settings.updateCheckFailed") : !status ? t2("settings.updateUnknown") : pending ? updateHint(status) : t2("settings.updateLatest");
     const settled = !!status && !pending;
     return (0, import_react2.createElement)(
       "section",
@@ -7054,8 +7255,8 @@ ${body}` }, (0, import_react2.createElement)("strong", null, title), " ", body),
         (0, import_react2.createElement)(
           "div",
           null,
-          (0, import_react2.createElement)("strong", settled ? null : { role: "status" }, status && settled ? t2("settings.updateCurrent", { current: status.current }) : line),
-          settled ? (0, import_react2.createElement)("p", { role: "status" }, line) : null
+          (0, import_react2.createElement)("strong", settled ? null : { role: "status" }, status && settled ? t2("settings.updateCurrent", { current: status.current }) : line2),
+          settled ? (0, import_react2.createElement)("p", { role: "status" }, line2) : null
         ),
         (0, import_react2.createElement)(
           "div",
@@ -7129,9 +7330,9 @@ ${body}` }, (0, import_react2.createElement)("strong", null, title), " ", body),
   function remoteState(t2, remote, expiredKey, explain = (code) => code) {
     const { status, failed } = remote;
     const account = status?.account ?? "";
-    const line = !status ? failed ? t2("settings.remoteError") : t2("settings.loading") : status.state === "online" ? t2("settings.remoteOnline", { account }) : status.state === "connecting" ? t2("settings.remoteConnecting", { account }) : status.state === "paused" ? t2("settings.remotePaused", { account, minutes: Math.max(1, Math.ceil(((status.pausedUntil ?? Date.now()) - Date.now()) / 6e4)) }) : status.state === "expired" ? t2(expiredKey) : account ? t2("settings.remoteOff", { account }) : "";
+    const line2 = !status ? failed ? t2("settings.remoteError") : t2("settings.loading") : status.state === "online" ? t2("settings.remoteOnline", { account }) : status.state === "connecting" ? t2("settings.remoteConnecting", { account }) : status.state === "paused" ? t2("settings.remotePaused", { account, minutes: Math.max(1, Math.ceil(((status.pausedUntil ?? Date.now()) - Date.now()) / 6e4)) }) : status.state === "expired" ? t2(expiredKey) : account ? t2("settings.remoteOff", { account }) : "";
     return [
-      line ? (0, import_react2.createElement)("p", { role: "status", key: "line" }, line) : null,
+      line2 ? (0, import_react2.createElement)("p", { role: "status", key: "line" }, line2) : null,
       status?.lastError && status.state !== "off" ? (0, import_react2.createElement)("p", { className: "theone-settings-update-version", key: "error" }, t2("settings.remoteLastError", { error: explain(status.lastError) })) : null
     ];
   }
@@ -7848,46 +8049,46 @@ ${body}` }, (0, import_react2.createElement)("strong", null, title), " ", body),
         })) : null
       ),
       (0, import_react2.createElement)("p", { className: "theone-manage-hint" }, t2("routes.hint")),
-      routes.length ? (0, import_react2.createElement)("ol", null, ...routes.map((route) => {
-        const target = route.decision.contextId;
-        const receipt = route.receipt;
+      routes.length ? (0, import_react2.createElement)("ol", null, ...routes.map((route2) => {
+        const target = route2.decision.contextId;
+        const receipt = route2.receipt;
         const details = [
-          routeReason(route.decision.reason),
+          routeReason(route2.decision.reason),
           receipt?.mode === "llm" ? receipt.model : receipt ? t2("routes.rules") : void 0,
           receipt?.elapsedMs !== void 0 ? `${(receipt.elapsedMs / 1e3).toFixed(1)} s` : void 0,
           receipt?.errorCode ? t2("routes.error", { code: receipt.errorCode }) : void 0
         ].filter(Boolean).join(" \xB7 ");
         return (0, import_react2.createElement)(
           "li",
-          { key: route.messageId },
-          (0, import_react2.createElement)("time", null, new Date(route.at).toLocaleTimeString(localeSnapshot().active, { hour: "2-digit", minute: "2-digit" })),
-          (0, import_react2.createElement)("q", null, route.excerpt || "\u2026"),
+          { key: route2.messageId },
+          (0, import_react2.createElement)("time", null, new Date(route2.at).toLocaleTimeString(localeSnapshot().active, { hour: "2-digit", minute: "2-digit" })),
+          (0, import_react2.createElement)("q", null, route2.excerpt || "\u2026"),
           (0, import_react2.createElement)(
             "div",
             { className: "theone-route-target" },
-            (0, import_react2.createElement)("strong", null, route.decision.action === "CLARIFY" ? t2("routes.clarify") : `\u2192 ${titleOf(target)}`),
+            (0, import_react2.createElement)("strong", null, route2.decision.action === "CLARIFY" ? t2("routes.clarify") : `\u2192 ${titleOf(target)}`),
             (0, import_react2.createElement)("small", null, details)
           ),
           (0, import_react2.createElement)(
             "div",
             { className: "theone-route-actions" },
-            (0, import_react2.createElement)("button", { type: "button", className: "theone-quiet", onClick: () => openFeedbackDialog(route.messageId) }, t2("routes.report")),
-            route.correctedTo ? (0, import_react2.createElement)(
+            (0, import_react2.createElement)("button", { type: "button", className: "theone-quiet", onClick: () => openFeedbackDialog(route2.messageId) }, t2("routes.report")),
+            route2.correctedTo ? (0, import_react2.createElement)(
               "span",
               { className: "theone-route-fixed" },
-              t2("routes.corrected", { title: titleOf(route.correctedTo) }),
+              t2("routes.corrected", { title: titleOf(route2.correctedTo) }),
               " ",
-              (0, import_react2.createElement)("button", { type: "button", className: "theone-quiet", disabled: busy, onClick: () => void post2("/api/theone/routes", { messageId: route.messageId, undo: true }) }, t2("routes.undo"))
+              (0, import_react2.createElement)("button", { type: "button", className: "theone-quiet", disabled: busy, onClick: () => void post2("/api/theone/routes", { messageId: route2.messageId, undo: true }) }, t2("routes.undo"))
             ) : (0, import_react2.createElement)(
               import_react2.Fragment,
               null,
-              ...(route.decision.alternateIds ?? []).filter((id) => id !== target && contexts.some((context) => context.id === id)).slice(0, 2).map((id) => (0, import_react2.createElement)("button", { key: id, type: "button", className: "theone-quiet", disabled: busy, onClick: () => void post2("/api/theone/routes", { messageId: route.messageId, contextId: id }) }, t2("routes.moveTo", { title: titleOf(id) }))),
+              ...(route2.decision.alternateIds ?? []).filter((id) => id !== target && contexts.some((context) => context.id === id)).slice(0, 2).map((id) => (0, import_react2.createElement)("button", { key: id, type: "button", className: "theone-quiet", disabled: busy, onClick: () => void post2("/api/theone/routes", { messageId: route2.messageId, contextId: id }) }, t2("routes.moveTo", { title: titleOf(id) }))),
               (0, import_react2.createElement)(Dropdown, {
                 label: t2("routes.move"),
                 value: "",
                 disabled: busy,
                 onChange: (value) => {
-                  if (value) void post2("/api/theone/routes", { messageId: route.messageId, contextId: value });
+                  if (value) void post2("/api/theone/routes", { messageId: route2.messageId, contextId: value });
                 },
                 placeholder: t2("routes.move"),
                 choices: contexts.filter((context) => context.id !== target).map((context) => ({ value: context.id, label: context.title }))
@@ -7991,11 +8192,11 @@ ${body}` }, (0, import_react2.createElement)("strong", null, title), " ", body),
         setError("catalog.sourceError");
       }
     }
-    const post2 = async (path, body) => {
-      setBusy(path);
+    const post2 = async (path2, body) => {
+      setBusy(path2);
       setError(void 0);
       try {
-        const response = await fetch(path, {
+        const response = await fetch(path2, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(body),
@@ -8487,8 +8688,15 @@ ${body}` }, (0, import_react2.createElement)("strong", null, title), " ", body),
     style.dataset.plugin = "dsh-theone";
     style.textContent = sidebarCss + foamCss + catalogCss + settingsCss + composerCss + setupCss;
     document.head.append(style);
+    const visit = () => {
+      const id = navigation.getSnapshot();
+      tour.visit(!!id && !!ctx.sessions.list.getSnapshot().byId[id]?.retainedBy?.mainView && ctx.layout?.panelInfo?.getSnapshot().activePanelId === null);
+    };
+    const unlisten = [navigation.subscribe(visit), ctx.sessions.list.subscribe(visit), ctx.layout?.panelInfo?.subscribe(visit)];
+    visit();
     return () => {
       lifetime.abort();
+      for (const off of unlisten) off?.();
       style.remove();
     };
   });
@@ -8704,6 +8912,7 @@ var catalogCss = `
 button:has(.theone-catalog-entry)>span:not(:has(.theone-catalog-entry)){display:none}
 body{--one-accent:#a75b1e;--one-tint:#fff5ec;--one-line:#eed3bb;--one-soft:#a75b1e14;--one-halo:#ff780066}
 body[data-ds-dark-theme]{--one-accent:#93c8f3;--one-tint:#1d2a37;--one-line:#344d64;--one-soft:#93c8f31a;--one-halo:#80caff80}
+[data-slot="conversation.chat.flow"]:has(.theone-welcome-mark)>[data-chat-turn="1"][data-chat-flow-kind="assistant-step"] strong:first-of-type{color:var(--one-accent);font-weight:600;text-shadow:0 0 10px var(--one-halo),0 0 22px var(--one-halo)}
 
 .theone-catalog{--t-fg:var(--dsw-alias-label-primary,#18181b);--t-muted:var(--dsw-alias-label-secondary,#5c6370);--t-subtle:var(--dsw-alias-label-tertiary,var(--t-muted));--t-caption:var(--dsw-alias-label-caption,#9aa0aa);--t-rule:var(--dsw-alias-border-l2,#0000001a);--t-line:var(--dsw-alias-border-l3,#0000001f);--t-hover:var(--dsw-alias-interactive-bg-hover,#26314810);--t-base:var(--dsw-alias-bg-base,#fff);--t-fill:var(--dsw-alias-bg-module-platform,#f2f3f5);--t-card:var(--dsw-alias-settings-card-fill,var(--t-base));--t-accent:var(--one-accent);--t-warn:var(--dsw-alias-state-error-primary,#d9480f);
   container-type:inline-size;box-sizing:border-box;display:flex;flex-direction:column;height:100%;overflow:auto;padding:0 clamp(24px,4vw,48px) 24px;color:var(--t-fg);font-family:var(--dsw-font-family,inherit);font-size:14px;line-height:22px}

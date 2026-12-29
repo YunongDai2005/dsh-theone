@@ -286,7 +286,7 @@ export class HistoryCatalog {
                     const near = new Set(cwd ? others.filter(c => this.store.origin(c.id)?.cwd === cwd).map(c => c.id) : []);
                     others.sort((a, b) => Number(near.has(b.id)) - Number(near.has(a.id)) || recency.get(a.id) - recency.get(b.id));
                     const contexts = [...all.filter(c => knownIds.has(c.id)), ...others.slice(0, Math.max(0, 24 - knownIds.size))]
-                        .map(c => ({ id: c.id, title: privateIds.has(c.id) || hidden.has(c.id) ? '…' : routingLabel(c.title), summary: '', lastState: '' }));
+                        .map(c => ({ id: c.id, title: c.localTitle || privateIds.has(c.id) || hidden.has(c.id) ? '…' : routingLabel(c.title), summary: '', lastState: '' }));
                     const groups = this.store.groups().filter(g => g.contextIds.every(id => !privateIds.has(id) && !hidden.has(id)))
                         .slice(-24).map(({ id, title }) => ({ id, title: routingLabel(title), summary: '' }));
                     budget--;

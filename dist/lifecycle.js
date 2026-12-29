@@ -69,7 +69,4 @@ export function resumeNote(turn) {
         '如果用户要你接着做，先检查现状（文件、命令结果），不要重复已经做过的改动。'].join('\n');
 }
 /** What a topic is told the next time it works, about a message that reached it by mistake. */
-export function misrouteNote(request, movedTo) {
-    const asked = request.length > 200 ? `${request.slice(0, 197)}…` : request;
-    return `之前交给你的这条消息分错了，已经转给「${movedTo}」处理：「${asked}」。那一轮的内容和结论不属于这个话题，不要沿用。`;
-}
+export const misrouteNote = '之前交给你的消息分错了，已经转到其他话题。已排除的内容和结论不要沿用。';

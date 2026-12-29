@@ -40,7 +40,7 @@ export interface TemporaryReturn {
     sources: LearningSource[];
     kind?: 'model_aside' | 'arithmetic';
 }
-export type ContinuationIntent = 'resume' | 'follow-up' | 'last-reply';
+export type ContinuationIntent = 'resume' | 'acknowledge' | 'revision' | 'follow-up' | 'last-reply';
 /** An inference from server observations, never an explicit reply or an approval grant. */
 export interface ContinuationResolution {
     status: 'none' | 'applied' | 'conflict';
@@ -87,6 +87,9 @@ export declare class RoutingBindings {
     input(session: string, message: string): BindingInput;
     resolve(input: BindingInput, topics: ReadonlySet<string>, steering?: SteeringOwner): BindingResolution;
     /** Bounded reads; validity always uses LearningJournal's existing stage cache. */
+    /** A position belongs to a visible reply, never a tool step or a background
+     * finish. Refuse to slide backwards across a manual selection or a missing head. */
+    recentReplies(topics: ReadonlySet<string>, sessionId: string): BindingReference[];
     private observations;
     temporaryReturn(topics: ReadonlySet<string>, currentId?: string): TemporaryReturn;
     continuation(topics: ReadonlySet<string>, currentId: string | undefined, intent: ContinuationIntent, sessionId: string): ContinuationResolution;

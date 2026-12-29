@@ -57,9 +57,9 @@ test('catalog review pages are classified concurrently with the same in-order re
         await Promise.race([allReviewsStarted.promise, new Promise(resolve => setTimeout(resolve, 3000))])
         inFlight--
       }
-      yield* textResponse(JSON.stringify({ action: 'CREATE', contextId: null, title: '全新的预算表', question: null, reason: '没有匹配', historyIndependent: true }))
+      yield* textResponse(JSON.stringify({ action: 'CREATE', contextId: null, title: '全新的预算表', question: null, reason: '需要此前的预算', historyIndependent: false }))
     }
-    const result = await ask(app.gateway, '帮我做一张全新的家庭预算表')
+    const result = await ask(app.gateway, '基于上次的数据做一张家庭预算表')
     assert.equal(result.output, '新事项已处理')
     assert.equal(app.ctx.theone.store.route(result.input.id)?.decision.action, 'CREATE')
     assert.ok(calls >= 3, `routing calls: ${calls}`)

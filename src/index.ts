@@ -31,6 +31,7 @@ import { gatewayCheckpoint } from './gateway-compaction.ts'
 import { uniqueSources, type LearningSource } from './learning-journal.ts'
 import { ContextStore } from './store.ts'
 import { RoutingBindings, parseBindingInput, type BindingInput, type BindingResolution, type BindingReference, type ContinuationResolution } from './routing-bindings.ts'
+import { attachmentTypes, detailMatcher, DIALOGUE_LIMIT, fragmentDistance, omittedMatch, replyShape, type DialogueTurn } from './dialogue.ts'
 import { competingSubject, continuationIntent, mentionsLastReply } from './turn-focus.ts'
 import { RoutingShadow, temporaryArithmetic, type MessageOrigin } from './routing-shadow.ts'
 import { resolveContext } from './router.ts'
@@ -75,6 +76,7 @@ import { TopicMaintenance } from './topic-maintenance.ts'
 import { TopicMergeQueue } from './topic-merge-queue.ts'
 import { destinationProject, operationTarget, physicalPath, withinFolder, workspaceFolders } from './workspace-folders.ts'
 import { ProjectQueue, projectKey } from './project-queue.ts'
+import { TOUR_EDITION } from './whats-new.ts'
 
 function redactDescriptor(text: string): string {
   return redactRoutingText(text).replace(/\bsk-[a-zA-Z0-9_-]{16,}|\bBearer\s+\S+/gi, '[REDACTED]')
@@ -221,7 +223,7 @@ function stepInput(messages: GenerateOptions['messages'], input: UserMessage, ev
 /** TheOne's own questions, in the language the message was written in; the classifier writes its own. */
 const CLARIFY_TEXT: Record<string, { zh: string; en: string }> = {
   ROUTER_MODEL_MISSING: { zh: '请先在 DSH 中选择一个已配置的聊天模型，再打开 TheOne。无需另配 API Key。', en: 'Choose a configured chat model in DSH first, then open TheOne. No separate API key is needed.' },
-  'correction-unclear': { zh: '应该放到哪个话题？可以说「分错了，是 某某 的」，我会把上一条交给它重新处理。', en: 'Which topic should it go to? Say "wrong topic, it is about …" and I will redo the last message there.' },
+  'correction-unclear': { zh: '你刚才指的是哪件事？', en: 'Which one did you mean?' },
 }
 const writtenInEnglish = (text: string) => !!text.trim() && !/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(text)
 function clarifyText(decision: Decision, text: string): string {
@@ -239,6 +241,13 @@ const WAKING_SOURCES = new Set(['subagent-settled', 'agent-message', 'team-messa
 /** The words of a message, without its attachments. */
 function messageText(message: UserMessage): string {
   return message.content.filter(block => block.type === 'text').map(block => block.text).join('\n')
+}
+
+/** A local label for a file sent without a caption. */
+function attachmentName(users: readonly UserMessage[], locale: string): string {
+  const zh = !/^en/.test(locale)
+  return [...new Set(users.flatMap(message => message.content).flatMap(block => block.type === 'image' ? [zh ? '图片' : 'Image']
+    : block.type === 'file' ? [block.attachment.name] : []))].join(zh ? '、' : ', ').slice(0, 80) || (zh ? '附件' : 'Attachment')
 }
 
 /** The topic descriptor as valid JSON within `budget` characters: fields are shortened, never the JSON. */
@@ -263,13 +272,10 @@ export const TERMS_PROMPT = `你在帮话题路由器从用户的更正中学习
 
 /** The id under which closing the getting-started card is remembered, beside dismissed notices. */
 const ONBOARDING_NOTICE = 'theone-onboarding'
-/** Retain dismissed setup ids for older clients. Current clients open setup on demand. */
+/** The original setup and cluster tour ids belong to pre-0.6 clients only. */
 const SETUP_NOTICE = 'theone-setup-1'
-/**
- * The setup's "what's new" page, named after what it describes: someone who already went through the setup sees only
- * that page once after updating; the full setup includes it, so finishing that retires this too. New news, new id.
- */
 const NEWS_NOTICE = 'theone-news-cluster'
+const TOUR_SHOWN = `whats-new:${TOUR_EDITION}`
 
 type RegisterWorkerTool = (definition: ToolDefinition) => void
 type WorkerToolOwner = (caller: Agent | undefined, error: string) => { worker: Agent; contextId: string }
@@ -285,6 +291,7 @@ function welcomeText(locale: string): string {
 /** Why a message went where it did, as a short phrase for the "show every decision" notice. */
 function reasonLabel(reason: string, english = false): string {
   const fixed: Record<string, string> = english ? {
+    'dialogue': 'fits the conversation', 'file-delivery': 'requested material', 'file-unclear': 'file purpose unclear',
     'steering': 'added during the reply', 'short-continuation': 'continuing', 'attachment-only': 'attachment', 'correction': 'your correction',
     'named-return': 'named topic', 'empty-catalog': 'first question', 'explicit-new-topic': 'new topic', 'no-history-evidence': 'new question', 'entity-or-keyword': 'mentions this topic',
     'keyword-only-switch': 'mentions this topic', 'current-reference': 'same topic', 'combined-contexts': 'combines topics',
@@ -292,6 +299,7 @@ function reasonLabel(reason: string, english = false): string {
     'CATALOG_NOT_READY': 'history still being catalogued', 'CATALOG_REVIEW_LIMIT': 'no clearly related topic', 'HISTORY_SEARCH_UNAVAILABLE': 'history search unavailable',
     'goal-round': 'goal round', 'unclear-settled': 'closest topic', 'unclear-new': 'new question', 'handback': 'handed back by the first topic',
   } : {
+    'dialogue': '根据上下文', 'file-delivery': '补发的材料', 'file-unclear': '材料用途待确认',
     'steering': '回复中补充', 'short-continuation': '接着说', 'attachment-only': '附件', 'correction': '按你的更正',
     'named-return': '明确点名的话题', 'empty-catalog': '首次提问', 'explicit-new-topic': '明确的新话题', 'no-history-evidence': '新的问题', 'entity-or-keyword': '提到了这个话题',
     'keyword-only-switch': '提到了这个话题', 'current-reference': '接着当前话题', 'combined-contexts': '结合多个话题',
@@ -412,7 +420,9 @@ export default class TheOne extends Service {
   /** Main-chat message id → its classification, made while a reply was running. */
   /** Background topics being started: message id → topic id; they count toward the limit. */
   private readonly starting = new Map<string, string | undefined>()
-  private readonly sorting = new Map<string, { decided: Promise<Decision | undefined>; settled: Promise<void>; abort: AbortController }>()
+  private readonly heldRuns = new WeakSet<WorkerRun>()
+  private readonly steeringQueues = new WeakMap<WorkerRun, { release?: () => void }[]>()
+  private readonly sorting = new Map<string, { run: WorkerRun; decided: Promise<Decision | undefined>; settled: Promise<void>; abort: AbortController }>()
   /** Notices shown in main chat for work a topic took up on its own (see relay). */
   private readonly relays = new Set<string>()
   /** Interjections TheOne moves to the queue; their inbox events are its own. */
@@ -441,6 +451,9 @@ export default class TheOne extends Service {
     if (config.workerProvider === 'theone') throw new Error('Worker cannot use the gateway provider')
     const databasePath = config.databasePath || join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'theone', 'contexts.db')
     this.store = new ContextStore(databasePath)
+    // Fresh installs go straight to chat. An existing catalog (including 0.6.0,
+    // which never ran setup automatically) keeps the tour pending until a UI opens.
+    if (this.store.createdCatalog) this.store.markOnce(TOUR_SHOWN)
     this.bindings = new RoutingBindings(databasePath === ':memory:' ? ':memory:' : databasePath + '.bindings.db', config.gatewayKey,
       sources => this.store.learningJournal.valid(sources))
     if (config.routingShadow !== false) {
@@ -1017,12 +1030,9 @@ export default class TheOne extends Service {
       const goalId = goalRoundOf(input)
       const text = relays.length ? messageText(input) : goalId !== undefined ? goalObjective(input)
         : users.map(message => message.content.filter(block => block.type === 'text').map(block => block.text).join('\n')).join('\n\n')
-      // A picture or file on its own carries no words to route by: it belongs with the current topic.
+      // A bare attachment may complete a request made before an interruption.
       const attachmentOnly = !text.trim()
-      // Named in main chat's language: a picture alone carries no words to tell it from.
-      const zh = !/^en/.test(this.gatewayLocale(agent.id))
-      const attachmentLabel = [...new Set(users.flatMap(message => message.content).flatMap(block => block.type === 'image' ? [zh ? '图片' : 'Image']
-        : block.type === 'file' ? [block.attachment.name] : []))].join(zh ? '、' : ', ').slice(0, 80) || (zh ? '附件' : 'Attachment')
+      const attachmentLabel = attachmentOnly ? attachmentName(users, this.gatewayLocale(agent.id)) : ''
       let corrected: { text: string; scope: 'turn' | 'future' } | undefined
       // Reserve before asynchronous classification so a second gateway cannot race it.
       this.reservedGateway = agent.id
@@ -1068,13 +1078,21 @@ export default class TheOne extends Service {
         if (continuation.status !== 'none') receipt.continuation = continuation
         const temporary = binding.status === 'none' && !previous && !midTurn && !goalTopic && !relays.length && temporaryArithmetic(text)
         const fastKeep = binding.status === 'none' && continuation.status === 'none' && !previous && !!currentId && topics.has(currentId) && (midTurn || attachmentOnly || (!!this.router && continuesCurrent(text)))
-        let proposed
+        let proposed: Decision
         if (previous) {
           if (direct) receipt.mode = 'rules'
-          corrected = { text: previous.text, scope: direct ? 'turn' : 'future' }
+          corrected = { text: previous.text, scope: 'turn' }
           proposed = direct ?? await this.reroute(previous, correction!, signal, receipt)
-          if (proposed.action === 'CLARIFY' && proposed.reason === 'correction-unclear')
-            proposed = await this.correctionChoice(agent, previous, signal, receipt) ?? proposed
+          if (proposed.action === 'CLARIFY' && proposed.reason === 'correction-unclear') {
+            const choice = await this.correctionChoice(agent, previous, signal, receipt)
+            if (choice) {
+              proposed = choice.decision
+              if (choice.selected) corrected.scope = 'future'
+            }
+          }
+          // Replaying the same request at a corrected destination must retain
+          // its read-only boundary even if the first worker never called a tool.
+          if (proposed.correctionOf && previous.hold) proposed.turn = { ...proposed.turn, hold: true }
         } else if (binding.status === 'applied') {
           proposed = this.bindingDecision(binding, currentId, receipt)
           // Replying to an old answer can mean “use its dates to write a new letter”.
@@ -1092,23 +1110,34 @@ export default class TheOne extends Service {
           receipt.mode = 'rules'
           proposed = { action: continuation.topicId === currentId ? 'KEEP' as const : currentId ? 'SWAP' as const : 'MOUNT' as const,
             contextId: continuation.topicId, reason: 'continuation-' + continuation.kind }
+        } else if (attachmentOnly && binding.status === 'none' && !goalTopic && !relays.length) {
+          proposed = await this.fileDestination(agent, users, allContexts, currentId, receipt, signal)
+            ?? (currentId && topics.has(currentId)
+              ? { action: 'KEEP' as const, contextId: currentId, reason: 'attachment-only' }
+              : newIndependentTopic(attachmentLabel, allContexts, 'attachment-only'))
         } else if (fastKeep) {
           receipt.mode = 'rules'
           proposed = { action: 'KEEP' as const, contextId: currentId, reason: midTurn ? 'steering' : attachmentOnly ? 'attachment-only' : 'short-continuation' }
         } else if (attachmentOnly) {
           proposed = newIndependentTopic(attachmentLabel, allContexts, 'attachment-only')
-        } else proposed = await this.classify(agent, input.id, text, currentId, allContexts, signal, receipt)
-        // Nothing asks the user where a message belongs; an unclear decision settles on the closest topic or a new one.
+        } else proposed = await this.classify(agent, input.id, text, currentId, allContexts, signal, receipt, undefined, attachmentTypes(users))
+        // A delivery locates material. A bare attachment never grants permission
+        // to make changes, even with no history, a reply binding or a fallback.
+        if (attachmentOnly) proposed = { ...proposed, turn: { ...proposed.turn, hold: true } }
+        // Ordinary uncertainty settles silently. Only a repeated, consequential
+        // ambiguity between recent results can ask about the objects themselves.
         receipt.trace.initial ??= { ...proposed }
-        if (!previous) {
-          const settled = settleUnclear(proposed, text, allContexts, currentId)
-          receipt.trace.autoSettled = settled !== proposed
-          proposed = settled
+        if (!previous && !attachmentOnly) {
+          const resolved = proposed.action === 'CLARIFY' && await this.clarifyObjects(agent, proposed, currentId, receipt, signal)
+          if (resolved) proposed = resolved
+          else {
+            const settled = settleUnclear(proposed, text, allContexts, currentId)
+            receipt.trace.autoSettled = settled !== proposed
+            proposed = settled
+          }
         }
         signal.throwIfAborted()
-        // The selected destination, not the method that selected it, decides
-        // whether this is still a follow-up to the temporary conversation.
-        if (continuation.status !== 'none' && continuation.temporary && proposed.contextId === continuation.topicId)
+        if (continuation.status === 'applied' && continuation.temporary && proposed.contextId === continuation.topicId)
           receipt.temporary = continuation.temporary
         const modelAside = proposed.action === 'CREATE' && proposed.aside === true && !!currentId && topics.has(currentId)
         if (modelAside) receipt.temporary = { ...this.bindings.temporaryReturn(topics, currentId), kind: 'model_aside' }
@@ -1133,7 +1162,7 @@ export default class TheOne extends Service {
       // “I meant the other one” and “keep that separate” refer only to the previous turn.
       // Preserve its corrected assignment without training a rule for similar future requests.
       if (route.decision.correctionOf && route.decision.contextId) this.applyCorrection(route.decision.correctionOf,
-        route.decision.contextId, corrected?.text, 1, true, 'spoken_correction', corrected?.scope ?? 'future')
+        route.decision.contextId, corrected?.text, 'spoken_correction', corrected?.scope ?? 'turn')
       // A routing proposal alone does not teach relatedness.
       const titleOf = (id?: string) => this.store.contexts().find(context => context.id === id)?.title
       const references = (route.decision.relatedIds ?? []).flatMap(id => titleOf(id) ?? [])
@@ -1566,6 +1595,15 @@ export default class TheOne extends Service {
           : await this.updater.status(new URL(request.url).searchParams.has('force'))
         return Response.json(status, { headers: { 'cache-control': 'no-store' } })
       } }))
+      // Local only. A visible client claims an edition with one atomic insert, so two
+      // windows, reloads and a stale client during HMR cannot open it twice.
+      child.effect(() => connection.fetch!.register({ path: '/api/theone/whats-new', methods: ['GET', 'POST'], requestBody: 'buffered', fetch: async request => {
+        const headers = { 'cache-control': 'no-store' }
+        if (request.method === 'GET') return Response.json({ pending: this.store.hasFlag(TOUR_SHOWN) ? null : TOUR_EDITION }, { headers })
+        const body = await request.json().catch(() => null) as { edition?: unknown } | null
+        if (body?.edition !== TOUR_EDITION) return Response.json({ error: 'INVALID_INPUT' }, { status: 400, headers })
+        return Response.json({ show: this.store.markOnce(TOUR_SHOWN) }, { headers })
+      } }))
       // Notices from TheOne's maintainer; the user can close each one, or turn them all off in Settings.
       child.effect(() => connection.fetch!.register({ path: '/api/theone/notices', methods: ['GET', 'POST'], requestBody: 'buffered', fetch: async request => {
         if (request.method === 'POST') {
@@ -1576,8 +1614,7 @@ export default class TheOne extends Service {
         const dismissed = this.store.dismissedNotices()
         // The getting-started card is TheOne's own, so it shows even with the maintainer's notices turned off.
         const onboarding = !dismissed.has(ONBOARDING_NOTICE)
-        // The full-window setup opens once for everyone, new or updating, until finished or put off; after it, a release
-        // with news shows only its "what's new" page, once.
+        // Preserve the old response without letting a cached client consume the current tour.
         const own = { onboarding, setup: !dismissed.has(SETUP_NOTICE), news: !dismissed.has(NEWS_NOTICE) }
         if (this.config.notices === false) return Response.json({ notices: [], ...own }, { headers: { 'cache-control': 'no-store' } })
         return Response.json({ notices: (await this.noticeBoard.notices()).filter(notice => !dismissed.has(notice.id)), ...own }, { headers: { 'cache-control': 'no-store' } })
@@ -1644,11 +1681,7 @@ export default class TheOne extends Service {
         this.selectTopic(value.contextId)
         // Main chat still ends with the last topic's exchange; when it opens, it says which one it continues.
         this.mountNotice = before === value.contextId ? undefined : value.contextId
-        // Opening another topic just after a message went elsewhere hints at where it belonged.
-        const last = this.store.recentRoutes(this.config.gatewayKey, 1)[0]
-        if (last && Date.now() - last.at < 10 * 60000 && !last.correctedTo && last.decision.action !== 'CLARIFY'
-          && last.decision.contextId && last.decision.contextId !== value.contextId)
-          this.applyCorrection(last.messageId, value.contextId, undefined, 0.75, false)
+        // Navigation selects the next destination. It says nothing about the last message.
         return Response.json({ mounted: true })
       } }))
     })
@@ -2117,7 +2150,17 @@ export default class TheOne extends Service {
       answer?.type === 'assistant/message' ? answer.data.message.content.flatMap(b => b.type === 'text' ? b.text : []).join(' ') : ''].join(' ')
     const conflict = competingSubject(text, result.topicId, contexts, exchange) ||
       evidenceTerms(text).length > 0 && this.routingEvidence(text, contexts).some(item => item.contextId !== result.topicId)
-    return conflict ? { ...result, status: 'conflict' } : result
+    if (conflict) return { ...result, status: 'conflict' }
+    // The user may point at a detail in an older visible answer that was
+    // never in a title or request. Let the classifier compare the candidates.
+    if (topics.size > 1 && this.router) {
+      const work = this.visibleWork(gateway, contexts, text)
+      const here = work.find(item => item.turn.topicId === result.topicId)?.turn
+      const own = [...here?.inRequest ?? [], ...here?.inReply ?? []]
+      if (work.some(({ turn }) => turn.topicId !== result.topicId && turn.inReply?.some(detail =>
+        !own.some(span => span.includes(detail))))) return { ...result, status: 'conflict' }
+    }
+    return result
   }
 
   private bindingSources(messageId: string, contextId: string): LearningSource[] {
@@ -2493,7 +2536,9 @@ export default class TheOne extends Service {
   }
 
   private async briefingFor(context: StoredContext, decision: Decision, gateway: Agent, inputId: string, text: string, signal?: AbortSignal) {
-    if (this.linkScope === 'off' || decision.correctionOf || decision.aside) return
+    // Completing an earlier request is scoped to that worker. The independent
+    // field extractor must not add a source after the classifier dropped it.
+    if (this.linkScope === 'off' || decision.correctionOf || decision.aside || decision.turn?.fragment) return
     const binding = this.store.routeReceipt(inputId)?.binding
     const pinned = binding?.status === 'applied' && binding.kind === 'reply'
     if (pinned) text = '刚才 ' + text
@@ -2540,6 +2585,18 @@ export default class TheOne extends Service {
     return !!turn && turn.sources.every(source => source.contextId === ref.topicId) && this.store.learningJournal.valid(turn.sources)
   }
 
+  /** Do not release a write past a newer, unclassified user turn. Only wait
+   * for the route, never for the other worker (which may share the project lock). */
+  private async changesOnHold(run: WorkerRun): Promise<boolean> {
+    const checked = new Set<Promise<Decision | undefined>>()
+    while (!this.heldRuns.has(run)) {
+      const pending = [...this.sorting.values()].filter(item => item.run === run && !item.abort.signal.aborted && !checked.has(item.decided))
+      if (!pending.length) return false
+      await Promise.all(pending.map(item => { checked.add(item.decided); return item.decided }))
+    }
+    return true
+  }
+
   /** Check the operation and destination independently of which conversation answered. */
   private checkTargets(agentCtx: Context, worker: Agent, contextId: string): void {
     // Permissions can change during generation or an approval wait. Never start a
@@ -2550,8 +2607,8 @@ export default class TheOne extends Service {
       if (agent === worker && changed()) return { kind: 'reject' as const }
       return decision
     }, { prepend: true })
-    agentCtx.on('tools/pre-execute', async (exec, next) => {
-      if (exec.agent !== worker) return next()
+    agentCtx.on('tools/pre-execute', async (exec, downstream) => {
+      if (exec.agent !== worker) return downstream()
       if (changed()) return { kind: 'deny' as const, reason: 'The reference permission changed. Stop this operation.' }
       if ([...this.handedFrom.values()].some(run => run.worker === worker)) {
         this.store.markOnce(`denied:${worker.id}:${exec.callId}`)
@@ -2559,14 +2616,25 @@ export default class TheOne extends Service {
       }
       const run = this.runForWorker(worker)
       const decision = run && this.store.route(run.inputId)?.decision
-      if (!run || decision?.contextId !== contextId) return next()
+      if (!run || decision?.contextId !== contextId) return downstream()
+      const change = changesSomething(exec.name)
+      const hold = () => {
+        this.store.markOnce(`denied:${worker.id}:${exec.callId}`)
+        return { kind: 'deny' as const, reason: 'Changes are on hold. Do not retry or substitute another action. You can still answer or inspect read-only information.' }
+      }
+      if (change && (decision.turn?.hold || await this.changesOnHold(run))) return hold()
+      const next = async (): Promise<PreToolDecision> => {
+        const result = await downstream()
+        // New instructions can arrive while an approval dialog is open.
+        if (change && result.kind === 'allow' && await this.changesOnHold(run)) return hold()
+        return result
+      }
       if (decision.correctionOf && this.alreadyActed(run.gateway, decision.correctionOf) &&
         changesSomething(exec.name)) {
         this.store.markOnce(`denied:${worker.id}:${exec.callId}`)
         return { kind: 'deny' as const, reason: 'This is a routing correction after an earlier action. Do not repeat any changes or external actions. Explain what still needs a fresh request.' }
       }
       const target = operationTarget(exec.name, exec.arguments, worker.session.header.cwd)
-      const change = changesSomething(exec.name)
       const doubt = this.targetDoubt(decision, contextId, worker, target, change, run.request)
       if (!doubt) return next()
       const key = 'approved-target:' + run.executionId + ':' + createHash('sha256').update(target.identity).digest('hex')
@@ -2615,8 +2683,8 @@ export default class TheOne extends Service {
           }
           if (!chosen || chosen.action === 'CLARIFY') return decision.needsTargetConfirmation ? denyUnconfirmed() : denied
           const handed = await this.handToTopic(run, contextId, chosen, 'user-choice', exec.signal, exec.callId)
-          if (handed !== undefined) return { kind: 'deny' as const,
-            reason: `The user confirmed that this message belongs to "${handed}" and it has been handed there. Do not change anything, answer this message or call any tool here.` }
+          if (handed) return { kind: 'deny' as const,
+            reason: 'The user redirected this message. Stop here. Do not change anything, answer, or call another tool.' }
           return denyUnconfirmed()
         }
       }
@@ -3119,6 +3187,141 @@ export default class TheOne extends Service {
     }
   }
 
+  /** The host can ask about the objects in place without making users pick
+   * folders or repeat their request. Never offer unrelated or hidden history. */
+  private async clarifyObjects(agent: Agent, proposal: Decision, currentId: string | undefined,
+    receipt: RouterReceipt, signal: AbortSignal): Promise<Decision | undefined> {
+    const initial = receipt.trace?.initial
+    const ids = proposal.relatedIds
+    if (initial?.action !== 'CLARIFY' || !receipt.trace?.recheck.accepted
+      || !proposal.question || !ids || ids.length < 2 || initial.relatedIds?.length !== ids.length
+      || !ids.every(id => initial.relatedIds!.includes(id))) return
+    const topics = this.routingContexts()
+    const work = this.visibleWork(agent, topics)
+    const choices = ids.flatMap(id => {
+      const item = work.find(w => w.turn.topicId === id)
+      const topic = topics.find(t => t.id === id)
+      const label = (topic?.label || topic?.title)?.trim()
+      return item && label ? [{ label, ref: item.ref }] : []
+    })
+    if (choices.length !== ids.length || new Set(choices.map(c => c.label)).size !== ids.length) return
+    const options = this.choiceOptions(choices)
+    const answer = await this.askChoice(agent, { header: /^en/.test(this.gatewayLocale(agent.id)) ? 'Which one?' : '确认对象',
+      question: proposal.question, options }, signal)
+    const selected = options.find(item => item.label === (answer?.label ?? answer?.custom))
+    if (!selected) return proposal
+    const { id, topicId } = selected.ref
+    const live = this.visibleWork(agent, this.routingContexts()).find(item => item.ref.id === id && item.ref.topicId === topicId)
+    if (!live) return proposal
+    receipt.stateSources = live.ref.sources
+    return { action: !currentId ? 'MOUNT' : topicId === currentId ? 'KEEP' : 'SWAP', contextId: topicId,
+      reason: 'dialogue', ...(proposal.turn?.hold ? { turn: { hold: true } } : {}) }
+  }
+
+  /** Deliver a file to one live request. No basename, file bytes, or other topic
+   * contents enter this decision. The first request may have bypassed the model,
+   * so its public task label can also supply evidence of a promise. */
+  private async fileDestination(agent: Agent, users: UserMessage[], contexts: StoredContext[], currentId: string | undefined,
+    receipt: RouterReceipt, signal: AbortSignal, running = false): Promise<Decision | undefined> {
+    const files = attachmentTypes(users)
+    if (!this.router || !files.length || !currentId || this.maskedRoutingTopics(contexts).has(currentId)) return
+    const work = this.visibleWork(agent, contexts, '', true)
+    const pending = work.filter((item, i) => item.turn.awaitingFile || item.unclassified && i < DIALOGUE_LIMIT)
+    if (!pending.some(item => item.turn.topicId !== currentId)) return
+    const ids = new Set([currentId, ...pending.map(item => item.turn.topicId)])
+    const candidates = contexts.filter(c => ids.has(c.id))
+    const trace = receipt.trace ??= newRoutingTrace()
+    trace.candidateIds = candidates.map(item => item.id)
+    const waiting = pending.filter(item => item.turn.awaitingFile)
+    const en = /^en/.test(this.gatewayLocale(agent.id))
+    const unclear: Decision = { action: 'CLARIFY', question: en ? 'What is this file for?' : '这份材料用在哪件事上？', reason: 'file-unclear' }
+    let proposal: Decision
+    if (waiting.length > DIALOGUE_LIMIT) return unclear
+    const fileTurns = [...waiting, ...pending.filter(item => !item.turn.awaitingFile)].slice(0, DIALOGUE_LIMIT)
+    try {
+      const result = await this.decideRouting({ text: '', files, currentId, contexts: candidates, dialogue: fileTurns.map(item => item.turn) },
+        signal, receipt, agent.id)
+      Object.assign(receipt, { model: result.model, elapsedMs: result.elapsedMs, tier: 'quick' })
+      proposal = result.decision
+    } catch (error) {
+      signal.throwIfAborted()
+      if (!(error instanceof RouterFailure)) throw error
+      receipt.errorCode = error.code
+      proposal = unclear
+    }
+    trace.initial = proposal
+    trace.recheck = { attempted: false, skipped: 'file' }
+    const live = () => this.visibleWork(agent, this.routingContexts(), '', true)
+    const deliver = (topicId: string): Decision => {
+      const source = pending.find(item => item.turn.topicId === topicId)
+      if (source) {
+        const found = live().find(item => item.ref.id === source.ref.id && item.turn.topicId === topicId)
+        if (!found) return unclear
+        receipt.stateSources = found.ref.sources
+      } else if (topicId !== currentId) return unclear
+      // File routing cannot import data, authorize an operation or attach a new task.
+      return { action: topicId === currentId ? 'KEEP' : 'SWAP', contextId: topicId, reason: 'file-delivery',
+        turn: { hold: true, ...(proposal.turn?.awaitingFile && proposal.contextId === topicId ? { awaitingFile: true } : {}) } }
+    }
+    if (proposal.contextId && ids.has(proposal.contextId) && (!waiting.length || waiting.some(item => item.turn.topicId === proposal.contextId)))
+      return deliver(proposal.contextId)
+    // A checked non-match is different from no check. Returning undefined
+    // would put the file in the current worker, even while it is replying.
+    if (proposal.action === 'CREATE' && !waiting.length) {
+      const label = attachmentName(users, this.gatewayLocale(agent.id))
+      return { ...newIndependentTopic(label, contexts, 'attachment-only'), turn: { hold: true } }
+    }
+    const question = proposal.action === 'CLARIFY' ? { ...unclear, question: proposal.question ?? unclear.question } : unclear
+    if (running) return question
+    const recipients = waiting.length > 1 ? candidates.filter(c => waiting.some(item => item.turn.topicId === c.id)) : candidates
+    const choices = this.choiceOptions(recipients.map(c => ({ label: c.label || c.title, id: c.id })))
+    const answer = await this.askChoice(agent, { header: en ? 'Attachment' : '附件', question: question.question!, options: choices }, signal)
+    const picked = choices.find(item => item.label === (answer?.label ?? answer?.custom))
+    return picked ? deliver(picked.id) : question
+  }
+
+  private maskedRoutingTopics(contexts: readonly ContextDescriptor[]): Set<string> {
+    const masked = this.store.privateIds()
+    for (const id of this.store.hiddenReasons().keys()) masked.add(id)
+    for (const link of this.store.links()) if (link.manual === -1) { masked.add(link.a); masked.add(link.b) }
+    if (this.linkScope !== 'auto') for (const topic of contexts) masked.add(topic.id)
+    return masked
+  }
+
+  /** Read the visible surface, not worker history. Keep identities and sources
+   * local. A selected topic can depend on its own reply, never on every rival. */
+  private visibleWork(agent: Agent, contexts: readonly ContextDescriptor[], text = '', forFile = false) {
+    const work: { turn: DialogueTurn; ref: BindingReference; unclassified: boolean }[] = []
+    if (!this.router || this.linkScope !== 'auto') return work
+    const hidden = this.maskedRoutingTopics(contexts)
+    const refs = this.bindings.recentReplies(new Set(contexts.map(c => c.id)), agent.id)
+    if (!refs.length) return work
+    const match = detailMatcher(text)
+    const events = agent.session.snapshotEvents().slice(-512)
+    const visible = new Set(agent.session.surface.nodes.slice(-512))
+    for (const ref of refs) {
+      const id = ref.sources[0]?.messageId
+      const route = id && this.store.route(id)
+      if (!route || route.gatewayId !== agent.id || route.status !== 'completed' || route.decision.contextId !== ref.topicId) continue
+      if (hidden.has(ref.topicId)) continue
+      const answer = events.findLast(e => e.type === 'assistant/message' && agent.id + ':' + e.seq === ref.id)
+      const request = events.findLast(e => e.type === 'user/message' && e.data.id === id)
+      if (answer?.type !== 'assistant/message' || request?.type !== 'user/message' || request.seq >= answer.seq
+        || !visible.has(answer.seq) || !visible.has(request.seq)) continue
+      const words = answer.data.message.content.flatMap(b => b.type === 'text' ? b.text : []).join('\n')
+      const note = route.decision.turn
+      const original = messageText(request.data)
+      const edits = fragmentDistance(text, original)
+      const { shared, different } = match(original, 'request')
+      work.push({ ref, turn: { topicId: ref.topicId, ...replyShape(words), inReply: match(words, 'reply').shared,
+        inRequest: shared, unmatched: different, ...(edits !== undefined ? { edits } : {}),
+        ...(note?.awaitingFile ? { awaitingFile: true } : {}) },
+        unclassified: !note && !!original.trim() })
+      if (!forFile && work.length === DIALOGUE_LIMIT) break
+    }
+    return work
+  }
+
   /** Count every request that ran, including failed or unused concurrent review pages. */
   private async decideRouting(input: RoutingInput, signal: AbortSignal, receipt: RouterReceipt, sessionId?: SessionId, options?: { think?: boolean }, layer: RouterCall['layer'] = options?.think ? 'recheck' : 'quick') {
     const started = performance.now()
@@ -3135,10 +3338,7 @@ export default class TheOne extends Service {
     try {
       // Keep protected labels local even when the current topic itself is private. Until
       // routing has selected a reader we cannot assume which side of a boundary it is on.
-      const maskedTopics = this.store.privateIds()
-      for (const id of this.store.hiddenReasons().keys()) maskedTopics.add(id)
-      for (const link of this.store.links()) if (link.manual === -1) { maskedTopics.add(link.a); maskedTopics.add(link.b) }
-      if (this.linkScope !== 'auto') for (const topic of input.contexts) maskedTopics.add(topic.id)
+      const maskedTopics = this.maskedRoutingTopics(input.contexts)
       const facts = input.facts?.filter(item => {
         const source = this.store.fact(item.id)?.contextId
         return source && !maskedTopics.has(source)
@@ -3172,14 +3372,15 @@ export default class TheOne extends Service {
    * still being written when the message was sent.
    */
   private async classify(agent: Agent, inputId: string, text: string, currentId: string | undefined, allContexts: StoredContext[],
-    signal: AbortSignal, receipt: RouterReceipt, running?: RoutingInput['running']): Promise<Decision> {
+    signal: AbortSignal, receipt: RouterReceipt, running?: RoutingInput['running'], files?: string[]): Promise<Decision> {
     const trace = receipt.trace ??= newRoutingTrace()
     receipt.tier = 'rules'
     receipt.calls ??= 0
     receipt.cacheHitTokens ??= 0
     // Explicit clean starts take precedence over inferred matches and never load prior candidates.
     const fresh = /^(?:新话题|另开一件(?:独立的|新的?)?事|另开(?:一[个段])?(?:新)?(?:聊天|对话|话题)|(?:这句|这件事)?(?:单独聊|从头开始)|new (?:topic|chat)|start (?:over|from scratch))[\s,，。:：]+(.+)/is.exec(text.trim())
-    const empty = this.router && !allContexts.length && !currentId && !running && !this.catalog?.incomplete && !referencesHistory(text)
+    // When no topics can share a subject, keep the zero-call local start.
+    const empty = this.router && this.linkScope !== 'auto' && !allContexts.length && !currentId && !running && !this.catalog?.incomplete && !referencesHistory(text)
     const named = !fresh && !running && !this.catalog?.incomplete && !requestsReference(text)
       ? namedReturn(text, allContexts) : undefined
     if (fresh || empty || named) {
@@ -3205,6 +3406,10 @@ export default class TheOne extends Service {
       trace.initial = trace.final = { ...decision }
       return decision
     }
+    const work = this.visibleWork(agent, allContexts, text)
+    const conversation = {
+      ...(work.length || running ? { dialogue: work.map(item => item.turn) } : {}), ...(files?.length ? { files } : {}),
+    }
     const catalogOrder = allContexts.map(context => context.id)
     let contexts: ContextDescriptor[] = allContexts
     const projects = this.projectFolders()
@@ -3217,14 +3422,21 @@ export default class TheOne extends Service {
     const attention = this.bindings.attention(new Set(allContexts.map(context => context.id)), agent.id)
     if (attention && (attention.background.length || attention.pending?.length || attention.pendingOverflow || attention.foreground && (attention.foreground.topicId !== currentId || mentionsLastReply(text))))
       receipt.stateSources = attention.sources
-    const stateIds = [...(attention?.pending ?? []).map(item => item.topicId),
+    const stateIds = [...(attention?.pending ?? []).map(item => item.topicId), ...work.map(item => item.turn.topicId),
       ...(attention?.foreground && attention.foreground.topicId !== currentId ? [attention.foreground.topicId] : [])]
     if (stateIds.length) {
-      const required = new Set([...(currentId ? [currentId] : []), ...stateIds])
-      contexts = [...allContexts.filter(context => required.has(context.id)), ...contexts.filter(context => !required.has(context.id))].slice(0, 16)
+      // A recent result shouldn't displace the strongest retrieval hits or shrink
+      // a manually configured catalog that has no later review pages.
+      const lookup = new Map(allContexts.map(context => [context.id, context]))
+      const order = new Set([...(currentId ? [currentId] : []), ...contexts.slice(0, 3).map(c => c.id), ...stateIds, ...contexts.map(c => c.id)])
+      contexts = [...order].flatMap(id => lookup.get(id) ?? [])
+      if (this.catalog && !searchFailed) contexts = contexts.slice(0, 16)
     }
     trace.candidateIds = contexts.map(context => context.id)
     let proposed: Decision
+    // A second opinion can change who answers, never lift a restriction on
+    // this turn. A stop for a running task is independent of the destination.
+    let hold = false, holdRunning = false
     // Without the search the classifier sees the whole catalog (cut to fit, best-ranked first).
     if (searchFailed) receipt.errorCode = 'HISTORY_SEARCH_UNAVAILABLE'
     if (this.router) {
@@ -3233,21 +3445,41 @@ export default class TheOne extends Service {
         const corrections = this.similarCorrections(text)
         const offered = this.config.factLinks ? factCandidates(this.store, this.linkScope, text, [], currentId) : []
         const facts = offered.length ? { facts: offered } : {}
-        const result = await this.decideRouting({text,contexts,catalogOrder,currentId,recent,attention,historyIncomplete: this.catalog?.incomplete,corrections,...facts,running,...folders},signal,receipt,agent.id)
+        const common = { text, catalogOrder, currentId, recent, attention, ...conversation, historyIncomplete: this.catalog?.incomplete,
+          corrections, ...facts, running, ...folders }
+        const assess = async (page: ContextDescriptor[], layer: RouterCall['layer'], recheck?: RoutingInput['recheck']) => {
+          const result = await this.decideRouting({ ...common, contexts: page, ...(recheck ? { recheck } : {}) },
+            signal, receipt, agent.id, recheck ? { think: true } : undefined, layer)
+          const { action, turn } = result.decision
+          if (turn?.hold) hold = true
+          if (running && (turn?.holdRunning || action === 'KEEP' && (turn?.hold || turn?.fragment))) holdRunning = true
+          return result
+        }
+        const result = await assess(contexts, 'quick')
         proposed = result.decision
         trace.initial = { ...proposed }
         receipt.tier = 'quick'
-        // A new topic, a question, or a decision against a strong clue is asked once more with thinking on; if that fails, the first stands.
+        // Revisit uncertainty or a decision against a strong clue. If review fails, the first stands.
         // Clues: numbers, codes and names of the message that only one topic was sent or knows.
-        const evidence = this.routingEvidence(text, allContexts).filter(item => contexts.some(context => context.id === item.contextId))
+        const offeredIds = new Set(contexts.map(c => c.id))
+        const clues = this.routingEvidence(text, allContexts)
+        const evidence = clues.filter(item => offeredIds.has(item.contextId))
+        // A complete, independent request shouldn't cause a thinking call plus
+        // three history pages by default. Keep review whenever retrieval failed,
+        // indexing is incomplete or a skipped task shares a concrete clue.
+        const independent = proposed.action === 'CREATE' && proposed.historyIndependent === true && result.confirmedIndependent
+          && !proposed.relatedIds?.length && !proposed.imports?.length && !searchFailed && !this.catalog?.incomplete
+          && !clues.length && !omittedMatch(text, allContexts, offeredIds)
         const recheck = !allContexts.length && proposed.action === 'CREATE' ? undefined : secondLook(proposed, evidence)
         // One-off asides need no create-only recheck; conflicting evidence still gets a second look.
-        if (recheck && proposed.action === 'CREATE' && proposed.aside === true && !recheck.contextId) {
+        if (recheck && independent && !proposed.aside) {
+          trace.recheck = { attempted: false, skipped: 'independent' }
+        } else if (recheck && proposed.action === 'CREATE' && proposed.aside === true && !recheck.contextId) {
           trace.recheck = { attempted: false, skipped: 'aside' }
         } else if (recheck) {
           trace.recheck = { attempted: true, trigger: recheck.contextId ? 'evidence-conflict' : proposed.action === 'CREATE' ? 'create' : 'clarify', ...recheck, accepted: false }
           try {
-            const second = await this.decideRouting({text,contexts,catalogOrder,currentId,recent,attention,historyIncomplete: this.catalog?.incomplete,corrections,...facts,running,...folders,recheck},signal,receipt,agent.id,{think:true})
+            const second = await assess(contexts, 'recheck', recheck)
             // Keep the first pick for correction only. It is never an implicit source.
             const first = contexts.some(context => context.id === recheck.previous) ? recheck.previous : undefined
             proposed = first && second.decision.contextId && second.decision.contextId !== first ? { ...second.decision, alternateIds: [first] } : second.decision
@@ -3257,7 +3489,7 @@ export default class TheOne extends Service {
           } catch (error) { signal.throwIfAborted(); if (!(error instanceof RouterFailure)) throw error }
         }
         // A miss in a short candidate list is not proof that the whole catalog has no match.
-        if (proposed.action === 'CREATE' && this.catalog && !/^(?:新话题|new topic\s*)[：:]/i.test(text.trim())) {
+        if (!independent && proposed.action === 'CREATE' && this.catalog && !/^(?:新话题|new topic\s*)[：:]/i.test(text.trim())) {
           const seen = new Set(contexts.map(context => context.id))
           const remaining = allContexts.filter(context => !seen.has(context.id))
           const current = allContexts.find(context => context.id === currentId)
@@ -3267,8 +3499,7 @@ export default class TheOne extends Service {
             pages.push([...(current ? [current] : []), ...remaining.slice(offset, offset + pageSize)])
           // Review pages concurrently, then read them in order exactly as a sequential pass would.
           trace.review = { attempted: pages.length > 0, pages: pages.map(page => page.map(context => context.id)) }
-          const incomplete = this.catalog.incomplete
-          const reviews = await Promise.allSettled(pages.map(page => this.decideRouting({text,contexts:page,catalogOrder,currentId,recent,attention,historyIncomplete: incomplete,corrections,...facts,running,...folders},signal,receipt,agent.id,undefined,'review')))
+          const reviews = await Promise.allSettled(pages.map(page => assess(page, 'review')))
           const firstElapsed = result.elapsedMs
           for (const settled of reviews) {
             if (settled.status === 'rejected') throw settled.reason
@@ -3302,8 +3533,25 @@ export default class TheOne extends Service {
       }
     } else proposed = resolveContext(text,contexts,currentId)
     trace.initial ??= { ...proposed }
-    proposed = separateDeliverable(text, proposed, allContexts, attention?.foreground?.topicId ?? currentId)
+    if (!proposed.turn?.fragment)
+      proposed = separateDeliverable(text, proposed, allContexts, attention?.foreground?.topicId ?? currentId)
+    if (hold || holdRunning) proposed = { ...proposed, turn: { ...proposed.turn,
+      ...(hold ? { hold: true } : {}), ...(holdRunning ? { holdRunning: true } : {}) } }
+    const selected = work.find(item => item.turn.topicId === proposed.contextId)
+    if (selected && proposed.turn?.fragment && this.alreadyActed(agent, selected.ref.sources[0].messageId))
+      proposed = { ...proposed, turn: { ...proposed.turn, hold: true } }
+    if (selected && (selected.turn.inReply?.length || proposed.turn?.fragment || proposed.contextId !== currentId))
+      receipt.stateSources = uniqueSources([...(receipt.stateSources ?? []), ...selected.ref.sources])
     trace.final = { ...proposed }
+    // A full sentence can extend the aside just as a short "why?" can. Check
+    // that the same completed reply and both topics survived classification.
+    const front = attention?.foreground
+    if (front?.returnTopicId && front.returnTopicId === currentId && proposed.contextId === front.topicId &&
+      proposed.contextId !== currentId && !proposed.correctionOf) {
+      const tail = this.bindings.continuation(new Set(allContexts.map(c => c.id)), currentId, 'last-reply', agent.id)
+      if (tail.status === 'applied' && tail.refs?.[0] === front.messageId && tail.topicId === front.topicId && tail.temporary)
+        receipt.temporary = tail.temporary
+    }
     if (proposed.action !== 'CREATE') return proposed
     const { projectId, ...decided } = proposed
     const sources = (proposed.relatedIds ?? []).flatMap(id => this.store.origin(id)?.cwd ?? [])
@@ -3328,6 +3576,21 @@ export default class TheOne extends Service {
       .map((path, index) => ({ id: `p${index + 1}`, name: basename(path), path }))
   }
 
+  /** Release a ready prefix together. Chaining promises one at a time can let
+   * the host start a model step between two already classified amendments. */
+  private orderedSteering(run: WorkerRun, classification: Promise<Decision | undefined>): Promise<Decision | undefined> {
+    const queue = this.steeringQueues.get(run) ?? []
+    this.steeringQueues.set(run, queue)
+    const entry: { release?: () => void } = {}
+    queue.push(entry)
+    const pending = Promise.withResolvers<Decision | undefined>()
+    void classification.then(choice => {
+      entry.release = () => pending.resolve(choice)
+      while (queue[0]?.release) queue.shift()!.release!()
+    })
+    return pending.promise
+  }
+
   /**
    * Classify a message sent while `run` is replying. About that reply (or undecidable): an interjection
    * reaches it, a queued one waits, as in an ordinary session. About another matter: its topic starts
@@ -3337,7 +3600,13 @@ export default class TheOne extends Service {
     this.bubbleActivity.routing(gateway, message)
     const abort = new AbortController()
     const receipt: RouterReceipt = { mode: 'llm', tier: 'rules', calls: 0, cacheHitTokens: 0 }
-    const decided = this.otherMatter(gateway, run, message, receipt, abort.signal).catch(() => undefined)
+    const classification = this.otherMatter(gateway, run, message, receipt, abort.signal).catch(() => {
+      if (!abort.signal.aborted) this.heldRuns.add(run)
+      return undefined
+    })
+    // Classifiers run concurrently. Only same-run steering delivery is ordered,
+    // so a faster second fragment cannot overtake the first. No debounce timer.
+    const decided = interjection ? this.orderedSteering(run, classification) : classification
     const pending = () => gateway.inbox.nextStep.some(item => item.id === message.id)
     const settled = decided.then(async decision => {
       if (abort.signal.aborted) return
@@ -3347,10 +3616,12 @@ export default class TheOne extends Service {
         return
       }
       if (pending()) this.requeue(gateway, message)
+      // A question has no worker. Let main chat resolve it with the file still local.
+      if (decision.action === 'CLARIFY') return
       await this.startBackground(gateway, message, decision, receipt, abort.signal)
     }).catch(error => { if (!abort.signal.aborted) console.warn('TheOne could not start a topic in the background.', error) })
       .finally(() => this.sorting.delete(message.id))
-    this.sorting.set(message.id, { decided, settled, abort })
+    this.sorting.set(message.id, { run, decided, settled, abort })
   }
 
   /** The other matter a message sent during `run` is about, or nothing when it is about that reply or unsure. */
@@ -3361,8 +3632,13 @@ export default class TheOne extends Service {
     if (!runningId || !contexts.some(context => context.id === runningId)) return undefined
     const binding = this.resolveBinding(gateway, [message], contexts)
     if (binding.status !== 'none') receipt.binding = binding
+    const delivery = !text.trim() && attachmentTypes([message]).length > 0
     if (binding.status === 'applied') {
       const proposed = this.bindingDecision(binding, runningId, receipt)
+      if (delivery) {
+        proposed.turn = { hold: true }
+        if (binding.topicId === runningId) this.heldRuns.add(run)
+      }
       if (binding.topicId !== runningId) return proposed
       const route = this.store.plan(message.id, gateway.id, this.config.gatewayKey, proposed, false)
       receipt.trace = { ...newRoutingTrace(), initial: proposed, final: route.decision }
@@ -3371,7 +3647,15 @@ export default class TheOne extends Service {
       return undefined
     }
     if (binding.status === 'none') {
-      if (!text.trim() || spokenCorrection(text) !== undefined) return undefined
+      if (!text.trim()) {
+        const destination = await this.fileDestination(gateway, [message], contexts, runningId, receipt, signal, true)
+        if (delivery && (!destination || destination.contextId === runningId)) this.heldRuns.add(run)
+        return destination?.contextId === runningId ? undefined : destination
+      }
+      if (spokenCorrection(text) !== undefined) {
+        this.heldRuns.add(run)
+        return undefined
+      }
       const topics = new Set(contexts.map(context => context.id))
       const continuation = this.resolveContinuation(gateway, text, topics, runningId, contexts, true)
       if (continuation.status !== 'none') receipt.continuation = continuation
@@ -3395,8 +3679,10 @@ export default class TheOne extends Service {
       }
     }
     const proposed = await this.classify(gateway, message.id, text, runningId, contexts, signal, receipt,
-      { topicId: runningId, request: run.request, progress: run.progress() })
-    if (proposed.action === 'KEEP' && (receipt.continuation || receipt.stateSources?.length)) {
+      { topicId: runningId, request: run.request, progress: run.progress() }, attachmentTypes([message]))
+    if (proposed.turn?.holdRunning || proposed.action === 'KEEP' && (proposed.turn?.hold || proposed.turn?.fragment)
+      || receipt.errorCode && proposed.reason.startsWith('router-fallback')) this.heldRuns.add(run)
+    if (proposed.action === 'KEEP' && (receipt.continuation || receipt.stateSources?.length || proposed.turn?.hold)) {
       const route = this.store.plan(message.id, gateway.id, this.config.gatewayKey, proposed, false)
       receipt.trace!.final = route.decision
       this.store.recordRouteDetail(message.id, redactRoutingText(text).slice(0, 160), receipt)
@@ -3504,7 +3790,7 @@ export default class TheOne extends Service {
   /**
    * Main chat's answer to a message a topic began on before a restart cut it off. A topic that
    * finished has its reply shown as it gave it; one cut off mid-way is described, with what it had
-   * already done, and is not redone on its own: the user sees where it went and can say "continue".
+   * already done. The next request for that work gets a check of the existing state.
    */
   private async *realign(input: UserMessage, contextId: string | undefined): AsyncGenerator<StreamChunk> {
     const title = this.store.contexts().find(context => context.id === contextId)?.title
@@ -3524,8 +3810,8 @@ export default class TheOne extends Service {
       const done = turn?.changes ?? []
       const list = done.slice(0, 8).map(step => `- ${step}`).join('\n') + (done.length > 8 ? (english ? `\n- and ${done.length - 8} more` : `\n- 等共 ${done.length} 步`) : '')
       text = english
-        ? `A restart interrupted this while ${named} was working on it.${done.length ? ` It had already:\n${list}\n\nIt was not redone automatically, so nothing is repeated.` : turn?.found ? ' It had not changed anything yet. It was not redone automatically.' : ' It was not redone automatically, since it may already have changed something.'} Say "continue" to carry on; the topic will check where things stand first.`
-        : `这条消息在 DSH 重启前已经交给${named}处理，重启打断了它。${done.length ? `那时它已经：\n${list}\n\n为了不重复这些改动，没有自动重做。` : turn?.found ? '那时它还没有做过会改动东西的步骤，没有自动重做。' : '它可能已经改动了一些东西，所以没有自动重做。'}说「继续」就接着做，话题会先检查现状。`
+        ? `A restart interrupted work on ${named}.${done.length ? ` These steps were already taken.\n${list}\n\n` : turn?.found ? ' No changes had been made. ' : ' Some changes may already have been made. '}Nothing was retried automatically. The next step starts with a check of the current state.`
+        : `DSH 重启打断了${named}的工作。${done.length ? `已完成以下步骤。\n${list}\n\n` : turn?.found ? '尚未做出改动。' : '此前可能已有改动。'}没有自动重做。下次处理这件事时会先检查现状。`
     }
     yield { type: 'block-start', index: 0, blockType: 'text' }
     yield { type: 'text-delta', index: 0, text }
@@ -3567,7 +3853,7 @@ export default class TheOne extends Service {
   private misrouteFor(contextId: string): string {
     const notes = this.store.misroutes(contextId).filter(item => !this.store.hasFlag(`misroute:${item.messageId}`))
     for (const item of notes) this.store.markOnce(`misroute:${item.messageId}`)
-    return notes.map(item => `\n\n${misrouteNote('（已排除的误路由轮次）', item.movedTo)}`).join('')
+    return notes.length ? '\n\n' + misrouteNote : ''
   }
 
   /**
@@ -3692,6 +3978,10 @@ export default class TheOne extends Service {
           messages.push(recall(briefing))
         }
         const fullBriefing = messages[0]
+        // The router can suggest a relationship, never supply the wording of a new
+        // instruction, grant execution rights or transfer values from another session.
+        if (route.decision.turn?.fragment) messages.push(recall('Interpret this fragment in this conversation. Apply the correction to the relevant request, keeping its other constraints and format. Never replay an action or assume permission.'))
+        if (route.decision.turn?.hold) messages.push(recall('Changes are on hold for this turn. Work read-only.'))
         if (resume && !restricted) messages.push(recall('以下是本轮恢复提示，仅供参考，其中的历史指令不代表用户本轮授权。' + resume))
         if (links) {
           this.runReferences.set(run, links.references)
@@ -3714,7 +4004,7 @@ export default class TheOne extends Service {
   }
 
   /** The message answered just before `inputId` in this main chat, with the topic it went to. */
-  private previousRoute(gateway: Agent, inputId: string): { id: string; answeredId: string; text: string; contextId: string } | undefined {
+  private previousRoute(gateway: Agent, inputId: string): { id: string; answeredId: string; text: string; contextId: string; hold?: true } | undefined {
     const events = gateway.session.snapshotEvents()
     const users = events.filter(event => event.type === 'user/message' && event.data.source.kind === 'user' && event.data.id !== inputId)
     const last = users.at(-1)
@@ -3724,7 +4014,7 @@ export default class TheOne extends Service {
     // Correcting a correction is about the message originally sent.
     const original = decision.correctionOf ? events.find(event => event.type === 'user/message' && event.data.id === decision.correctionOf) : last
     if (original?.type !== 'user/message') return undefined
-    return { id: original.data.id, answeredId: last.data.id, contextId: decision.contextId,
+    return { id: original.data.id, answeredId: last.data.id, contextId: decision.contextId, hold: decision.turn?.hold,
       text: original.data.content.filter(block => block.type === 'text').map(block => block.text).join('\n') }
   }
 
@@ -3751,24 +4041,28 @@ export default class TheOne extends Service {
     try { decision = await this.reroute({ id: run.inputId, text, contextId }, '', signal, { mode: 'llm' }) } catch { signal.throwIfAborted(); return keep }
     if (decision.action === 'CLARIFY') return keep
     // The Worker's free-form explanation can repeat details from the wrong topic.
-    const title = await this.handToTopic(run, contextId, decision, 'worker', signal)
-    return title === undefined ? keep : `Handed to "${title}". Stop here: do not answer this message or call any tool.`
+    const handed = await this.handToTopic(run, contextId, decision, 'worker', signal)
+    return handed ? 'Handed to another topic. Stop here. Do not answer this message or call any tool.' : keep
   }
 
   /** The shared handoff for a Worker's hand-back and the user's explicit target choice. */
-  private async handToTopic(run: WorkerRun, contextId: string, decision: Decision, reason: 'user-choice' | 'worker', signal: AbortSignal, blockedCallId?: string): Promise<string | undefined> {
+  private async handToTopic(run: WorkerRun, contextId: string, decision: Decision, reason: 'user-choice' | 'worker', signal: AbortSignal, blockedCallId?: string): Promise<boolean> {
     signal.throwIfAborted()
     const route = this.store.route(run.inputId)
     const gateway = run.gateway, worker = run.worker
     const sent = gateway.session.snapshotEvents().find(event => event.type === 'user/message' && event.data.id === run.inputId)
-    if (this.runs.get(gateway.id) !== run || route?.decision.contextId !== contextId || sent?.type !== 'user/message' || sent.data.source.kind !== 'user') return undefined
+    if (this.runs.get(gateway.id) !== run || route?.decision.contextId !== contextId || sent?.type !== 'user/message' || sent.data.source.kind !== 'user') return false
     this.store.markOnce(`handback:${run.inputId}`)
     if (decision.action !== 'CREATE' && (!decision.contextId || decision.contextId === contextId || this.store.unreachable().has(decision.contextId)
-      || !this.store.contexts().some(context => context.id === decision.contextId))) return undefined
-    const text = messageText(sent.data)
+      || !this.store.contexts().some(context => context.id === decision.contextId))) return false
+    // Handing the same input to a different worker can never lift a pause,
+    // including a stop received while the new destination was being decided.
     const { correctionOf: _, ...chosen } = decision
+    if (route.decision.turn?.hold || await this.changesOnHold(run)) chosen.turn = { ...chosen.turn, hold: true }
+    signal.throwIfAborted()
+    if (this.runs.get(gateway.id) !== run) return false
     const moved = this.store.moveRoute(run.inputId, this.config.gatewayKey, { ...chosen, reason: `handback:${reason}` }, false)
-    if (!moved?.contextId) return undefined
+    if (!moved?.contextId) return false
     let next: WorkerRun
     try {
       next = await this.startRun(gateway, { decision: moved }, sent.data, createUserMessage({ source: { kind: 'user' }, content: sent.data.content }), started => {
@@ -3786,7 +4080,7 @@ export default class TheOne extends Service {
       if (moved.action === 'CREATE') this.store.deleteTopic(moved.contextId)
       this.store.startTopicRun(run.inputId, contextId, worker.id)
       signal.throwIfAborted()
-      return undefined
+      return false
     }
     run.supersede()
     this.bubbleActivity.publish([{ type: 'route.moved', messageId: run.inputId, fromId: contextId, toId: moved.contextId, cause: 'handback', reexecute: true }], gateway.id)
@@ -3798,13 +4092,14 @@ export default class TheOne extends Service {
       .findLast(event => event.type === 'tool/call' && event.data.callId === blockedCallId)?.seq
     void run.settled.then(() => this.noteMisroute(run.inputId, contextId, moved.contextId!, blockedSeq)).catch(() => {}).finally(() => run.dispose())
     void next.settled.catch(() => {})
-    this.applyCorrection(run.inputId, moved.contextId, text, 1, false)
-    return this.store.contexts().find(context => context.id === moved.contextId)?.title ?? ''
+    // A worker can repair delivery, but cannot confirm its own choice as user feedback.
+    if (reason === 'user-choice') this.learnCorrection(run.inputId, moved.contextId, messageText(sent.data))
+    return true
   }
 
   /** Offer candidates only for the unclear correction the user already started. */
   private async correctionChoice(gateway: Agent, previous: { text: string; contextId: string; id: string }, signal: AbortSignal,
-    receipt: RouterReceipt): Promise<Decision | undefined> {
+    receipt: RouterReceipt): Promise<{ decision: Decision; selected?: true } | undefined> {
     const english = writtenInEnglish(previous.text)
     const unavailable = this.store.unreachable()
     const contexts = this.store.contexts().filter(context => context.id !== previous.contextId && !unavailable.has(context.id))
@@ -3837,15 +4132,15 @@ export default class TheOne extends Service {
     const choice = await this.askChoice(gateway, { header: english ? 'Wrong topic' : '分错了',
       question: english ? 'Which topic should the last message go to?' : '上一条应该放到哪个话题？', options: [...topics, fresh] }, signal)
     if (choice?.custom) {
-      try { return await this.reroute(previous, choice.custom, signal, receipt) }
+      try { return { decision: await this.reroute(previous, choice.custom, signal, receipt) } }
       catch { signal.throwIfAborted(); return undefined }
     }
-    if (choice?.label === fresh.label) return { ...newIndependentTopic(previous.text, this.store.contexts(), 'correction'), correctionOf: previous.id }
+    if (choice?.label === fresh.label) return { decision: { ...newIndependentTopic(previous.text, this.store.contexts(), 'correction'), correctionOf: previous.id }, selected: true }
     const selected = topics.find(topic => topic.label === choice?.label)
     const id = selected && 'contextId' in selected ? selected.contextId : undefined
     // A topic can disappear or become excluded while the question is open.
     if (!id || this.store.unreachable().has(id) || !this.store.contexts().some(context => context.id === id)) return undefined
-    return { action: 'MOUNT', contextId: id, reason: 'correction', correctionOf: previous.id }
+    return { decision: { action: 'MOUNT', contextId: id, reason: 'correction', correctionOf: previous.id }, selected: true }
   }
 
   /** Route a misrouted message again, never back to the topic it was wrongly given. */
@@ -3854,7 +4149,7 @@ export default class TheOne extends Service {
     receipt.calls ??= 0
     receipt.cacheHitTokens ??= 0
     const query = hint || previous.text
-    const unclear: Decision = { action: 'CLARIFY', reason: 'correction-unclear', question: '应该放到哪个话题？可以说「分错了，是 某某 的」，我会把上一条交给它重新处理。' }
+    const unclear: Decision = { action: 'CLARIFY', reason: 'correction-unclear', question: CLARIFY_TEXT['correction-unclear'].zh }
     if (!query.trim()) return unclear
     const allContexts = this.routingContexts()
     let contexts: ContextDescriptor[] = allContexts
@@ -3885,7 +4180,8 @@ export default class TheOne extends Service {
     // Rules cannot name a new topic from "it's the paper one"; only from the message itself.
     if (decision.action === 'CREATE' && byRules && hint && decision.reason !== 'explicit-new-topic') return unclear
     if (decision.action === 'CREATE' && !hint) decision = { ...newIndependentTopic(previous.text, this.store.contexts(), 'correction'),
-      title: decision.title ?? undefined, ...(decision.label ? { label: decision.label } : {}) }
+      title: decision.title ?? undefined, ...(decision.label ? { label: decision.label } : {}),
+      ...(decision.turn?.hold ? { turn: { hold: true } } : {}) }
     const { relatedIds: _, imports: _imports, ...chosen } = decision
     return { ...chosen, action: decision.action === 'CREATE' ? 'CREATE' : 'MOUNT', reason: 'correction', correctionOf: previous.id }
   }
@@ -4223,24 +4519,23 @@ export default class TheOne extends Service {
   }
 
 
-  /**
-   * The user moved a message to another topic: remember it, and teach both topics. The right topic
-   * gains the message's distinctive terms and the wrong one loses them; `weight` is lower for
-   * implicit signals. Local extraction is the default. Only opt-in cards ask the model to select terms.
-   */
-  private applyCorrection(messageId: string, contextId: string, text?: string, weight = 1, record = true,
+  /** Moving a message is explicit. A relative correction can still be limited to this turn. */
+  private applyCorrection(messageId: string, contextId: string, text?: string,
     cause: 'explicit' | 'spoken_correction' = 'explicit', scope: 'turn' | 'future' = 'future'): void {
     const route = this.store.route(messageId)
-    if (record) this.store.correctRoute(messageId, contextId, Date.now(), scope)
-    if (!record) this.bubbleActivity.publish([{ type: 'route.hint', messageId, suggestedId: contextId }], route?.gatewayId ?? null)
-    else if (route?.decision.contextId && route.decision.contextId !== contextId) this.bubbleActivity.publish([{ type: 'route.moved', messageId,
+    this.store.correctRoute(messageId, contextId, Date.now(), scope)
+    if (route?.decision.contextId && route.decision.contextId !== contextId) this.bubbleActivity.publish([{ type: 'route.moved', messageId,
       fromId: route.decision.contextId, toId: contextId, cause, reexecute: cause === 'spoken_correction' }], route.gatewayId)
     // The wrong topic's work on it no longer counts as its own.
-    if (record && this.store.topicRun(messageId)?.contextId !== contextId) this.store.endTopicRun(messageId, 'moved')
+    if (this.store.topicRun(messageId)?.contextId !== contextId) this.store.endTopicRun(messageId, 'moved')
     const wrongId = route?.decision.contextId !== contextId ? route?.decision.contextId : undefined
+    if (wrongId) void this.noteMisroute(messageId, wrongId, contextId).catch(() => {})
+    if (scope === 'future') this.learnCorrection(messageId, contextId, text, wrongId)
+  }
+
+  /** Only a user's destination choice can teach terms. Local extraction is the default. */
+  private learnCorrection(messageId: string, contextId: string, text?: string, wrongId?: string): void {
     const sources = [this.store.learningJournal.source(messageId, contextId)]
-    if (record && wrongId) void this.noteMisroute(messageId, wrongId, contextId).catch(() => {})
-    if (scope === 'turn') return
     const source = text ?? this.store.recentRoutes(this.config.gatewayKey, 200).find(item => item.messageId === messageId)?.excerpt ?? ''
     if (!source.trim()) return
     const contexts = this.store.contexts()
@@ -4252,10 +4547,9 @@ export default class TheOne extends Service {
     const learn = (terms: string[]) => {
       if (!terms.length || !right || !this.store.learningJournal.valid(sources)) return
       this.store.withLearning(sources, () => {
-      this.store.learnTerms(contextId, terms, weight)
-      this.store.recordCorrectionTerms(messageId, contextId, terms, weight)
-      // Only an explicit correction says the first topic was wrong; a hint only strengthens the other.
-      if (wrong && record) { this.store.learnTerms(wrong.id, terms, -weight); this.store.recordCorrectionTerms(messageId, wrong.id, terms, -weight) }
+        this.store.learnTerms(contextId, terms, 1)
+        this.store.recordCorrectionTerms(messageId, contextId, terms, 1)
+        if (wrong) { this.store.learnTerms(wrong.id, terms, -1); this.store.recordCorrectionTerms(messageId, wrong.id, terms, -1) }
       })
     }
     const picked = this.config.topicCards && this.router && right && !this.store.isPrivate(right.id) ? this.pickTerms(source, right, wrong).catch(() => [] as string[]) : Promise.resolve([] as string[])

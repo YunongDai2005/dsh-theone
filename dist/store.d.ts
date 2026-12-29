@@ -64,7 +64,10 @@ export declare class ContextStore {
     /** Scope membership is checked without loading a session. */
     gatewayIds(gatewayKey: string): string[];
     private readonly db;
+    private readonly attachmentOrigins;
     readonly learningJournal: LearningJournal;
+    /** Even an unused installation has a catalog. Check before creating the schema. */
+    readonly createdCatalog: boolean;
     constructor(path: string);
     settings(gatewayKey: string): {
         values: unknown;

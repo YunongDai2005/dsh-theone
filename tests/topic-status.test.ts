@@ -86,7 +86,8 @@ test('a message a topic took up before a restart cut it off gets a plain notice 
     assert.equal(end?.type === 'turn/end' && end.data.reason.kind, 'completed')
     const reply = events.findLast(event => event.type === 'assistant/message')
     const text = reply?.type === 'assistant/message' ? reply.data.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('') : ''
-    assert.match(text, new RegExp(`重启打断了它.*「继续」`))
+    assert.match(text, /重启打断了.*没有自动重做。下次处理这件事时会先检查现状。/)
+    assert.doesNotMatch(text, /「继续」/)
     assert.ok(text.includes(context.title))
     assert.equal(workerCalls, before)
     assert.equal(store.current('test-gateway'), context.id)

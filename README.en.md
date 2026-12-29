@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/dsh-theone"><img alt="npm" src="https://img.shields.io/npm/v/dsh-theone?color=a75b1e&label=npm"></a>
-  <img alt="DSH 0.4.0-rc.1" src="https://img.shields.io/badge/DSH-0.4.0--rc.1-a75b1e">
+  <img alt="DSH 0.4.0-rc.2" src="https://img.shields.io/badge/DSH-0.4.0--rc.2-a75b1e">
   <img alt="Free and open source, MIT" src="https://img.shields.io/badge/free%20%26%20open%20source-MIT-3c873a">
   <img alt="English / 中文" src="https://img.shields.io/badge/UI-English%20%2F%20中文-4a7fb5">
 </p>
@@ -24,7 +24,7 @@
 
 <p align="center"><sub>This demo enables the optional topic bubbles. It uses the real renderer with a sample window and conversation. Bubbles start hidden.</sub></p>
 
-<p align="center">In DSH, open <b>Plugins → Add plugin</b> and enter <code>dsh-theone</code>. For this release, enter <code>dsh-theone@0.6.0</code>.<br>No extra API key needed. <a href="#install">Installer picked an older version?</a></p>
+<p align="center">In DSH, open <b>Plugins → Add plugin</b> and enter <code>dsh-theone</code>. For this release, enter <code>dsh-theone@0.6.1</code>.<br>No extra API key needed. <a href="#install">Installer picked an older version?</a></p>
 
 <p align="center"><b>Questions or problems?</b> Email <a href="mailto:theone@yulid.org">theone@yulid.org</a> or <a href="https://github.com/YunongDai2005/dsh-theone/issues">open an issue</a>. Chinese-speaking users: QQ group 1080980184.</p>
 
@@ -49,7 +49,7 @@ If you work on one thing at a time and keep few chats, you don't need it.
 
 These are example replies. TheOne selects a conversation. DSH provides the model, tools and approvals. If an operation could affect the wrong file, you can confirm its target in chat.
 
-**Following up or resuming?** While planning the trip, ask how to spell “latte”. “How do you pronounce it?” follows the spelling answer. “Continue planning the trip” takes you back to the itinerary, even after several follow-ups.
+**No need to announce a switch.** Make an itinerary table, then talk about coffee. “Drop the third column” can take you back to the table, even if you switch languages and say “Quita la tercera columna.”
 
 **Did you mean the other one?** After checking the IDs of a flower shop and a coffee shop, ask “What’s the ID of the shop we just checked? Just the ID.” If only one other shop fits, “I meant the other shop” switches to it and keeps the ID-only instruction. With several possible matches, name the shop.
 
@@ -74,9 +74,9 @@ Right-click **TheOne · Main chat** to open topic workspaces, settings or **Show
 2. Open **Plugins → Add plugin**, enter `dsh-theone`, and install.
 3. Open **TheOne · Main chat** in the sidebar and type. Setup and importing earlier chats are optional.
 
-> **If DSH reports that 0.4.7 is incompatible**, check the version the installer selected. During pnpm’s [default 24-hour waiting period](https://pnpm.io/settings/dependency-resolution#minimumreleaseage), the package name alone can resolve to an older release. Try again after the waiting period or specify `dsh-theone@0.6.0`. In our test, pnpm 12.4.2 recorded a waiting-period exception for that exact version in the current profile. Keep DSH’s compatibility checks enabled.
+> **If DSH reports that 0.4.7 is incompatible**, check the version the installer selected. During pnpm’s [default 24-hour waiting period](https://pnpm.io/settings/dependency-resolution#minimumreleaseage), the package name alone can resolve to an older release. Try again after the waiting period or specify `dsh-theone@0.6.1`. In our test, pnpm 12.4.2 recorded a waiting-period exception for that exact version in the current profile. Keep DSH’s compatibility checks enabled.
 
-Supports DSH `0.4.0-rc.1`, `0.3.0-rc.5`, and the 0.2 line starting at `0.2.0-rc.2`. To run the DSH `0.4.0-rc.1` CLI, use Node.js 24.x from 24.22.3 onward, or 26.13.1 or later.
+Supports DSH `0.4.0-rc.2`, `0.4.0-rc.1`, `0.3.0-rc.5`, and the 0.2 line starting at `0.2.0-rc.2`. To run the DSH `0.4.0-rc.2` CLI, use Node.js 24.x from 24.22.3 onward, or 26.13.1 or later.
 
 The interface follows DSH’s language setting (English or Simplified Chinese). When an update is available, use the download icon next to TheOne.
 
@@ -92,7 +92,7 @@ The interface follows DSH’s language setting (English or Simplified Chinese). 
 <details>
 <summary><b>Command line</b></summary>
 
-- To install this release from npm, run `dsh plugin --profile web add dsh-theone@0.6.0 --ignore-scripts` (use `desktop` instead of `web` for the desktop app).
+- To install this release from npm, run `dsh plugin --profile web add dsh-theone@0.6.1 --ignore-scripts` (use `desktop` instead of `web` for the desktop app).
 - GitHub (always the latest main): `dsh plugin --profile web add github:YunongDai2005/dsh-theone --ignore-scripts`
 </details>
 
@@ -104,7 +104,21 @@ Each matter has its own DSH session. TheOne first chooses where to answer, then 
   <img alt="How TheOne works: you talk in main chat, the router sends each message to its topic's own session, and answers come back to main chat" src="https://raw.githubusercontent.com/YunongDai2005/dsh-theone/main/docs/images/theone-how-it-works-en-dark.svg" width="100%">
 </picture>
 
-## Performance in 0.6.0
+## Performance in 0.6.1
+
+We ran 24 independently written conversations (100 messages) on DSH `0.4.0-rc.2` services with `deepseek-v4.1-flash` through OpenCode Go. We checked both the final destination and the worker session that answered each message.
+
+| Same conversations | 0.5.0 | 0.6.0 | 0.6.1 |
+| --- | ---: | ---: | ---: |
+| Every message routed correctly | 23/24 | 22/24 | 24/24 |
+| Mean wait for the first reply | 12.02 s | 2.39 s | 5.45 s |
+| Mean wait for later replies | 9.39 s | 7.21 s | 6.12 s |
+| Routing tokens including cache reads | 303,072 | 221,409 | 99,909 |
+
+Naming the first topic takes extra time. Routing tokens fell 54.9% from 0.6.0, or 4.8% excluding cache reads. Billing depends on the provider. On 40 previously seen regression cases the three versions routed 39, 35 and 38 correctly. Similar requests about different subjects can still merge. [Methods and limits](https://github.com/YunongDai2005/dsh-theone/blob/main/docs/validation-0.6.1.md#english)
+
+<details>
+<summary>Earlier web results for 0.6.0</summary>
 
 We ran four scripted conversations in DSH `0.4.0-rc.1` Web with `deepseek-v4.1-flash` on OpenCode Go. They covered separate budgets, store files, inventory and ticketing, and travel and leave requests. Of 25 common inputs, 23 finished faster on average. Two budget follow-ups took longer.
 
@@ -117,16 +131,18 @@ We ran four scripted conversations in DSH `0.4.0-rc.1` Web with `deepseek-v4.1-f
 
 The two runs took place at different times. We averaged four trials per input on 0.5.0 and one to four on 0.6.0, then weighted the 25 inputs equally. Token counts use only turns with complete usage reports. Model load, caching and answer length affect the results. See also the [historical routing evaluation](https://github.com/YunongDai2005/dsh-theone/blob/main/docs/guide.md#how-well-does-it-route).
 
+</details>
+
 ## FAQ
 
 **How is this different from memory plugins such as MemOS?**<br>
 One chat is the entry point to separate DSH sessions. You can ask for a date, amount or format from another conversation. Otherwise its transcript stays in that session.
 
 **Will it cost a lot?**<br>
-Clear follow-ups such as “make it shorter” may skip classification. Other messages can add classification and review calls. Usage depends on your model and requests. DSH handles the answer and tools as usual.
+With an empty catalog, the default router asks the model to name the first subject. Clear follow-ups can skip classification. One routing call can be enough for an independent question. Conflicting clues may need another look. Usage depends on your model and requests. DSH handles the answer and tools as usual.
 
 **Where does my data go? Is there a server?**<br>
-The catalog is local. Your model provider receives the request, short candidate labels and matching cues for classification. Answering uses the selected session’s context, requested references and tool results. See [Data and privacy](https://github.com/YunongDai2005/dsh-theone/blob/main/docs/guide.md#data-and-privacy).
+The catalog is local. Your model provider receives the request, short candidate labels and matching cues for classification. Cues may include words from your message that matched a previous exchange or were absent from a request excerpt, table column counts and file types. Answering uses the selected session’s context, requested references and tool results. See [Data and privacy](https://github.com/YunongDai2005/dsh-theone/blob/main/docs/guide.md#data-and-privacy).
 
 **What if a message lands in the wrong topic?**<br>
 Say “I meant the bookshop”, “Keep that separate” or “Wrong topic”. You can review earlier actions. Correcting the destination does not undo or repeat them.
@@ -138,12 +154,14 @@ No. Organising old chats needs your consent first, and it only reads. Uninstall 
 Yes, experimentally: bind WeChat, Telegram or iMessage in TheOne's settings, and messages from your phone are routed and worked on just like typing in main chat, with replies sent back. Your computer and DSH need to be running. See [from your phone](https://github.com/YunongDai2005/dsh-theone/blob/main/docs/guide.md#from-your-phone-experimental).
 
 **Why is an npm release missing from the update menu?**<br>
-For npm installations, TheOne’s updater waits 24 hours after publication. If the plugin manager still shows an older build, enter `dsh-theone@0.6.0` to look up that version. If the installer reports that the release is too new, try again when its waiting period ends. Restart DSH if TheOne doesn’t appear after installation.
+For npm installations, TheOne’s updater waits 24 hours after publication. If the plugin manager still shows an older build, enter `dsh-theone@0.6.1` to look up that version. If the installer reports that the release is too new, try again when its waiting period ends. Restart DSH if TheOne doesn’t appear after installation.
 
 **How do I report a problem?**<br>
 Use Feedback at the bottom of Topic workspaces: it includes the version and diagnostics (no chat content), and you see everything before it is sent. Or email [theone@yulid.org](mailto:theone@yulid.org).
 
 ## Recent changes
+
+[**0.6.1**](https://github.com/YunongDai2005/dsh-theone/releases/tag/v0.6.1) supports DSH 0.4.0-rc.2. After two reading lists, ask “What came after Dune?” TheOne can use the title to find the right list. What's New appears once in main chat after an upgrade. Skip it or replay it from the entry’s right-click menu.
 
 [**0.6.0**](https://github.com/YunongDai2005/dsh-theone/releases/tag/v0.6.0) opens straight into main chat. Organizing previous chats and showing topic bubbles are optional. Follow up on the last reply, resume an interrupted task or reuse a particular date, amount or format in a new draft. Keep the same DSH profile when updating to retain existing topics.
 

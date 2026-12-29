@@ -5,7 +5,7 @@ import { routingPayload } from '../src/llm-router.ts'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ROUTING_PROMPT } from '../src/llm-router.ts'
+import { routingPrompt, ROUTING_PROMPT } from '../src/llm-router.ts'
 import { activityLabel, CARD_PROMPT, cardDue, learnDormancy, parseCard, returnNote, routingSummary } from '../src/topic-memory.ts'
 import { FixtureModel, harness, ask, textResponse } from './harness.ts'
 
@@ -115,10 +115,10 @@ test('after a topic’s first reply a card is written in the background, and rou
 })
 
 test('an old topic is not ruled out for its age; time only orders otherwise equal topics', () => {
-  assert.match(ROUTING_PROMPT, /不是排除理由/)
-  assert.match(ROUTING_PROMPT, /「刚才那个」「继续」这类只靠时间的指代，优先最近活跃的话题/)
-  assert.match(ROUTING_PROMPT, /以内容为准/)
-  assert.doesNotMatch(ROUTING_PROMPT, /只有明确相关证据时才选它/)
+  const prompt = routingPrompt({})
+  assert.match(prompt, /recency \(1 latest\) only to break ties/)
+  assert.match(prompt, /same work or its result, even after an interruption, completion/)
+  assert.equal(prompt, routingPrompt({ dialogue: [{ topicId: 'a' }] }))
 })
 
 test('a topic taken up after a long break starts from its last record, said as the last record', { timeout: 30000 }, async () => {

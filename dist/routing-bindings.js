@@ -75,6 +75,29 @@ export class RoutingBindings {
             sources: uniqueSources(owners.flatMap(owner => owner.sources)) };
     }
     /** Bounded reads; validity always uses LearningJournal's existing stage cache. */
+    /** A position belongs to a visible reply, never a tool step or a background
+     * finish. Refuse to slide backwards across a manual selection or a missing head. */
+    recentReplies(topics, sessionId) {
+        const rows = this.db.prepare('SELECT value,closed,(SELECT COUNT(*) FROM routing_refs d WHERE d.gateway=r.gateway AND d.id=r.id) owners ' +
+            'FROM routing_refs r WHERE gateway=? AND origin=? AND kind=? ORDER BY n DESC LIMIT 64').all(this.gateway, 'foreground', 'reply');
+        const result = [];
+        const seen = new Set();
+        for (const row of rows) {
+            const ref = JSON.parse(String(row.value));
+            if (ref.superseded || ref.sessionId !== sessionId)
+                break;
+            if (seen.has(ref.topicId))
+                continue;
+            seen.add(ref.topicId);
+            if (row.closed || row.owners !== 1 || ref.incomplete || !topics.has(ref.topicId) || !this.valid(ref.sources)) {
+                if (!result.length)
+                    break;
+                continue;
+            }
+            result.push(ref);
+        }
+        return result;
+    }
     observations(topics) {
         const valid = (ref) => topics.has(ref.topicId) && this.valid(ref.sources);
         // Resolve the position before validating its owner. Skipping a deleted,
@@ -97,12 +120,20 @@ export class RoutingBindings {
     }
     continuation(topics, currentId, intent, sessionId) {
         const { foreground, pending, overflow } = this.observations(topics);
-        const resume = intent === 'resume';
+        const resume = intent === 'resume' || intent === 'acknowledge' && pending.length > 0;
         if (intent === 'last-reply' && foreground?.sessionId !== sessionId)
             return { status: 'conflict' };
         const temporary = currentId && foreground?.temporary?.returnTopicId === currentId && topics.has(currentId)
             && this.valid(foreground.temporary.sources) ? foreground.temporary : undefined;
         const returning = resume && !!temporary;
+        // Only a verified return to the already mounted work survives a new chat
+        // session. Never carry over a different session's visible answer.
+        if (foreground && foreground.sessionId !== sessionId && !returning)
+            return { status: 'conflict' };
+        // With two plausible objects, the operation must fit the chosen one.
+        // A style/length change can apply to either the work or the side answer.
+        if (intent === 'revision' && temporary && foreground?.topicId !== currentId)
+            return { status: 'conflict' };
         if (resume && foreground?.temporary?.returnTopicId && !returning)
             return { status: 'conflict' };
         const frontId = returning ? currentId : foreground?.topicId;

@@ -61,6 +61,56 @@ test('a follow-up to the aside can still use its own topic', async () => {
   } finally { await app.dispose() }
 })
 
+test('a semantic follow-up keeps both positions until the next request chooses its object', async () => {
+  const app = await setup(true)
+  try {
+    const store = app.ctx.theone.store
+    const aside = store.route((await ask(app.gateway, question)).input.id)!.decision.contextId!
+    const prompts: any[] = []
+    app.model.behavior = async function* (options) {
+      if (!options.system?.startsWith(ROUTING_PROMPT)) return yield* textResponse('private answer')
+      const p = JSON.parse(options.messages[0].content.flatMap(b => b.type === 'text' ? b.text : []).join(''))
+      prompts.push(p)
+      yield* textResponse(JSON.stringify({ action: 'EXISTING', contextId: prompts.length <= 2 ? aside : A, reason: 'object' }))
+    }
+    for (const input of ['What if I walk twice that distance?', '换算结果能保留三位小数吗？', '谢谢']) {
+      const result = await ask(app.gateway, input)
+      const receipt = store.routeReceipt(result.input.id)!
+      assert.equal(store.route(result.input.id)?.decision.contextId, aside)
+      assert.equal(receipt.temporary?.returnTopicId, A, input)
+      assert.equal(receipt.temporary?.kind, 'model_aside')
+      assert.equal(store.current('test-gateway'), A)
+    }
+    const edit = await ask(app.gateway, '口语一点。')
+    assert.equal(store.route(edit.input.id)!.decision.contextId, A)
+    assert.equal(store.routeReceipt(edit.input.id)?.temporary, undefined)
+    assert.equal(prompts.length, 3)
+    for (const p of prompts) {
+      assert.equal(p.attention.foreground.topicId, aside)
+      assert.equal(p.attention.foreground.returnTopicId, A)
+      assert.doesNotMatch(JSON.stringify(p), /private answer/)
+    }
+  } finally { await app.dispose() }
+})
+
+test('an edit can also apply to the side answer and keep the original task available', async () => {
+  const app = await setup(true)
+  try {
+    const store = app.ctx.theone.store
+    const aside = store.route((await ask(app.gateway, question)).input.id)!.decision.contextId!
+    app.model.behavior = async function* (options) {
+      if (options.system?.startsWith(ROUTING_PROMPT))
+        yield* textResponse(JSON.stringify({ action: 'EXISTING', contextId: aside, reason: 'revise explanation' }))
+      else yield* textResponse('Done.')
+    }
+    const edit = await ask(app.gateway, 'Make it shorter.')
+    assert.equal(store.route(edit.input.id)?.decision.contextId, aside)
+    assert.equal(store.routeReceipt(edit.input.id)?.calls, 1)
+    assert.equal(store.routeReceipt(edit.input.id)?.temporary?.returnTopicId, A)
+    assert.equal(store.current('test-gateway'), A)
+  } finally { await app.dispose() }
+})
+
 test('aside without a current topic is mounted normally and has no temporary return', async () => {
   const app = await setup(true, false)
   try {
@@ -108,9 +158,8 @@ for (const aside of [false, undefined]) test(`aside ${aside} keeps normal CREATE
     assert.notEqual(id, A)
     assert.equal(store.routeReceipt(result.input.id)?.temporary, undefined)
     assert.equal(store.current('test-gateway'), id)
-    assert.equal(store.routeReceipt(result.input.id)?.calls, 2)
-    assert.deepEqual(store.routeReceipt(result.input.id)?.trace?.recheck,
-      { attempted: true, trigger: 'create', previous: 'CREATE', accepted: true })
+    assert.equal(store.routeReceipt(result.input.id)?.calls, 1)
+    assert.deepEqual(store.routeReceipt(result.input.id)?.trace?.recheck, { attempted: false, skipped: 'independent' })
     assert.equal(store.route((await ask(app.gateway, 'continue')).input.id)?.decision.contextId, id)
   } finally { await app.dispose() }
 })
@@ -133,8 +182,8 @@ test('an aside with conflicting evidence is rechecked and the final decision con
 for (const { aside, prompt, calls, conflict } of [
   { aside: true, prompt: question, calls: 1, conflict: false },
   { aside: true, prompt: 'Convert the FP8 figure to miles', calls: 2, conflict: true },
-  { aside: false, prompt: question, calls: 2, conflict: false },
-  { aside: undefined, prompt: question, calls: 2, conflict: false },
+  { aside: false, prompt: question, calls: 1, conflict: false },
+  { aside: undefined, prompt: question, calls: 1, conflict: false },
 ]) test(`running input aside=${aside}, conflict=${conflict} uses ${calls} routing calls and mounts according to aside`, async () => {
   const app = await setup(aside, true, aside, prompt)
   let child: string | undefined
@@ -157,7 +206,7 @@ for (const { aside, prompt, calls, conflict } of [
     assert.equal(store.routeReceipt(child)?.temporary?.returnTopicId, aside ? A : undefined)
     assert.equal(store.routeReceipt(child)?.calls, calls)
     assert.deepEqual(store.routeReceipt(child)?.trace?.recheck, calls === 1
-      ? { attempted: false, skipped: 'aside' }
+      ? { attempted: false, skipped: aside ? 'aside' : 'independent' }
       : { attempted: true, trigger: conflict ? 'evidence-conflict' : 'create', previous: 'CREATE',
         ...(conflict ? { contextId: A, terms: ['fp8'] } : {}), accepted: true })
     assert.equal(app.requests.filter(p => p.text === prompt).length, calls)

@@ -32,6 +32,7 @@ import { mountFoamHost } from './client-foam-host.ts'
 import { foamCss } from './client-foam.ts'
 import { halloween } from './client-season.ts'
 import { openSetup, setupCss } from './client-setup.ts'
+import { whatsNew } from './client-whats-new.ts'
 import { zh, en, type TheOneLocaleKey } from './client-locales.ts'
 import type { WeixinStatus } from './weixin-link.ts'
 import type { TelegramStatus } from './telegram-bot.ts'
@@ -508,6 +509,11 @@ export function apply(ctx: Context) {
   /** The sidebar entry always breathes, a little livelier while main chat is open; everywhere else the cell holds still. */
   const symbol = (state?: 'idle' | 'active', spooky = false) => h(CellSymbol, { state, spooky })
 
+  const tour = whatsNew(lifetime.signal, button => {
+    void openSetup({ t: key => t(key as TheOneLocaleKey), cellFrame, signal: lifetime.signal, newsOnly: true,
+      onClose: () => { if (button?.isConnected) button.focus() } })
+  })
+
   function SidebarEntry({size}: PropsRuntime<'sidebar.panellist'>) {
     const t = useText()
     const marker = useRef<HTMLSpanElement>(null)
@@ -518,7 +524,7 @@ export function apply(ctx: Context) {
     const id = useSyncExternalStore(navigation.subscribe,navigation.getSnapshot)
     const sessions = useSyncExternalStore<SessionListState>(ctx.sessions.list.subscribe,ctx.sessions.list.getSnapshot)
     const panel = useSyncExternalStore<PanelInfo>(ctx.layout.panelInfo.subscribe,ctx.layout.panelInfo.getSnapshot)
-    const active = panel.activePanelId === panelId || (panel.activePanelId === null && !!id && !!sessions.byId[id as SessionId]?.retainedBy.mainView)
+    const active = panel.activePanelId === panelId || (panel.activePanelId === null && !!id && !!sessions.byId[id as SessionId]?.retainedBy?.mainView)
     const spooky = halloween()
     useEffect(() => {
       const button = marker.current?.closest('button')
@@ -564,6 +570,9 @@ export function apply(ctx: Context) {
         const topics = document.createElement('button')
         topics.type = 'button'; topics.setAttribute('role', 'menuitem'); topics.textContent = t('catalog.title')
         topics.addEventListener('click', () => { close(); ctx.layout.selectPanel(catalogPanelId) })
+        const news = document.createElement('button')
+        news.type = 'button'; news.setAttribute('role', 'menuitem'); news.textContent = t('setup.newMenu')
+        news.addEventListener('click', () => { close(); tour.replay(button) })
         const bubbles = document.createElement('button')
         bubbles.type = 'button'; bubbles.setAttribute('role', 'menuitem')
         bubbles.textContent = t(showTopics ? 'gateway.hideTopics' : 'gateway.showTopics')
@@ -573,7 +582,7 @@ export function apply(ctx: Context) {
           setShowTopics(!showTopics)
           button.focus()
         })
-        menu.append(item, setup, topics, bubbles); document.body.append(menu)
+        menu.append(item, setup, topics, bubbles, news); document.body.append(menu)
         const bounds = menu.getBoundingClientRect()
         menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - bounds.width - 8))}px`
         menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - bounds.height - 8))}px`
@@ -810,11 +819,19 @@ export function apply(ctx: Context) {
       h('button', { type: 'button', className: 'theone-notice-close', 'aria-label': t('notice.close'), title: t('notice.close'), onClick: () => dismissNotice(notice.id) }, icon('close', 14)))
   }
 
-  // Beside main chat's model button, only while TheOne is the selected model.
+  // Mark only the first turn of main chat, independently of any onboarding UI.
+  function WelcomeMark({ directory }: { directory: DirectoryStore }) {
+    const state = useSyncExternalStore(listener => directory.subscribe(listener), () => directory.getSnapshot())
+    return (state.pending ?? state.current)?.provider === 'theone' ? h('span', { className: 'theone-welcome-mark', hidden: true }) : null
+  }
+
   ctx.inject(['slots', 'modelDirectories'], scope => {
     const slots = scope.slots as unknown as { inject(name: string, factory: () => () => void): void; register(options: Record<string, unknown>, component: unknown): () => void }
     slots.inject('conversation.input.right', () => slots.register({ name: 'conversation.input.right', id: 'theone.background-model', order: 100,
       inject: (sessionId: SessionId) => ({ directory: scope.modelDirectories.directoryFor(sessionId).store }) }, BackgroundModel))
+    slots.inject('conversation.chat.turnTail', () => slots.register({ name: 'conversation.chat.turnTail', id: 'theone.welcome', order: 10,
+      inject: (sessionId: SessionId) => ({ directory: scope.modelDirectories.directoryFor(sessionId).store }) },
+      ({ directory, turn }: { directory: DirectoryStore; turn: { turn: number } }) => turn.turn === 1 ? h(WelcomeMark, { directory }) : null))
   })
 
   function GatewayPanel() {
@@ -1714,7 +1731,16 @@ export function apply(ctx: Context) {
     style.dataset.plugin = 'dsh-theone'
     style.textContent = sidebarCss + foamCss + catalogCss + settingsCss + composerCss + setupCss
     document.head.append(style)
-    return () => { lifetime.abort(); style.remove() }
+    // Wait for the native gateway session itself, including a window that
+    // restores it on startup. Ordinary DSH sessions never claim this release.
+    const visit = () => {
+      const id = navigation.getSnapshot() as SessionId | null
+      tour.visit(!!id && !!ctx.sessions.list.getSnapshot().byId[id]?.retainedBy?.mainView &&
+        ctx.layout?.panelInfo?.getSnapshot().activePanelId === null)
+    }
+    const unlisten = [navigation.subscribe(visit), ctx.sessions.list.subscribe(visit), ctx.layout?.panelInfo?.subscribe(visit)]
+    visit()
+    return () => { lifetime.abort(); for (const off of unlisten) off?.(); style.remove() }
   })
   ctx.effect(() => {
     const style = document.createElement('style')
@@ -1918,6 +1944,7 @@ const catalogCss = `
 button:has(.theone-catalog-entry)>span:not(:has(.theone-catalog-entry)){display:none}
 body{--one-accent:#a75b1e;--one-tint:#fff5ec;--one-line:#eed3bb;--one-soft:#a75b1e14;--one-halo:#ff780066}
 body[data-ds-dark-theme]{--one-accent:#93c8f3;--one-tint:#1d2a37;--one-line:#344d64;--one-soft:#93c8f31a;--one-halo:#80caff80}
+[data-slot="conversation.chat.flow"]:has(.theone-welcome-mark)>[data-chat-turn="1"][data-chat-flow-kind="assistant-step"] strong:first-of-type{color:var(--one-accent);font-weight:600;text-shadow:0 0 10px var(--one-halo),0 0 22px var(--one-halo)}
 
 .theone-catalog{--t-fg:var(--dsw-alias-label-primary,#18181b);--t-muted:var(--dsw-alias-label-secondary,#5c6370);--t-subtle:var(--dsw-alias-label-tertiary,var(--t-muted));--t-caption:var(--dsw-alias-label-caption,#9aa0aa);--t-rule:var(--dsw-alias-border-l2,#0000001a);--t-line:var(--dsw-alias-border-l3,#0000001f);--t-hover:var(--dsw-alias-interactive-bg-hover,#26314810);--t-base:var(--dsw-alias-bg-base,#fff);--t-fill:var(--dsw-alias-bg-module-platform,#f2f3f5);--t-card:var(--dsw-alias-settings-card-fill,var(--t-base));--t-accent:var(--one-accent);--t-warn:var(--dsw-alias-state-error-primary,#d9480f);
   container-type:inline-size;box-sizing:border-box;display:flex;flex-direction:column;height:100%;overflow:auto;padding:0 clamp(24px,4vw,48px) 24px;color:var(--t-fg);font-family:var(--dsw-font-family,inherit);font-size:14px;line-height:22px}

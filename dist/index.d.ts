@@ -152,6 +152,8 @@ export default class TheOne extends Service {
     /** Main-chat message id → its classification, made while a reply was running. */
     /** Background topics being started: message id → topic id; they count toward the limit. */
     private readonly starting;
+    private readonly heldRuns;
+    private readonly steeringQueues;
     private readonly sorting;
     /** Notices shown in main chat for work a topic took up on its own (see relay). */
     private readonly relays;
@@ -315,6 +317,9 @@ export default class TheOne extends Service {
     private ownFacts;
     private briefingFor;
     private originalReply;
+    /** Do not release a write past a newer, unclassified user turn. Only wait
+     * for the route, never for the other worker (which may share the project lock). */
+    private changesOnHold;
     /** Check the operation and destination independently of which conversation answered. */
     private checkTargets;
     /** Why a change for this message may be in the wrong topic, in both languages, or undefined. */
@@ -341,6 +346,17 @@ export default class TheOne extends Service {
     private registerFactTools;
     /** Mirror the routed Worker's steps into the main chat; tools execute exclusively in the Worker. */
     answer(options: GenerateOptions): AsyncIterable<StreamChunk>;
+    /** The host can ask about the objects in place without making users pick
+     * folders or repeat their request. Never offer unrelated or hidden history. */
+    private clarifyObjects;
+    /** Deliver a file to one live request. No basename, file bytes, or other topic
+     * contents enter this decision. The first request may have bypassed the model,
+     * so its public task label can also supply evidence of a promise. */
+    private fileDestination;
+    private maskedRoutingTopics;
+    /** Read the visible surface, not worker history. Keep identities and sources
+     * local. A selected topic can depend on its own reply, never on every rival. */
+    private visibleWork;
     /** Count every request that ran, including failed or unused concurrent review pages. */
     private decideRouting;
     /**
@@ -352,6 +368,9 @@ export default class TheOne extends Service {
     private routingEvidence;
     /** The user's project folders: DSH workspaces that exist, other than DSH's default one and TheOne's own. */
     private projectFolders;
+    /** Release a ready prefix together. Chaining promises one at a time can let
+     * the host start a model step between two already classified amendments. */
+    private orderedSteering;
     /**
      * Classify a message sent while `run` is replying. About that reply (or undecidable): an interjection
      * reaches it, a queued one waits, as in an ordinary session. About another matter: its topic starts
@@ -381,7 +400,7 @@ export default class TheOne extends Service {
     /**
      * Main chat's answer to a message a topic began on before a restart cut it off. A topic that
      * finished has its reply shown as it gave it; one cut off mid-way is described, with what it had
-     * already done, and is not redone on its own: the user sees where it went and can say "continue".
+     * already done. The next request for that work gets a check of the existing state.
      */
     private realign;
     /**
@@ -456,12 +475,10 @@ export default class TheOne extends Service {
     private syncMergeSuggestions;
     private closeMergeSuggestions;
     private respondMergeSuggestion;
-    /**
-     * The user moved a message to another topic: remember it, and teach both topics. The right topic
-     * gains the message's distinctive terms and the wrong one loses them; `weight` is lower for
-     * implicit signals. Local extraction is the default. Only opt-in cards ask the model to select terms.
-     */
+    /** Moving a message is explicit. A relative correction can still be limited to this turn. */
     private applyCorrection;
+    /** Only a user's destination choice can teach terms. Local extraction is the default. */
+    private learnCorrection;
     /** Ask the selected model, thinking off, for the few terms that tie a message to its topic. */
     private pickTerms;
     /** Work a topic's session is asking the user about (approvals, questions) counts as waiting on the user. */

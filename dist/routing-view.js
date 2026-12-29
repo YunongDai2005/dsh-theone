@@ -1,13 +1,32 @@
 import { redactRoutingText, textFeatures } from "./routing-policy.js";
+// The subject produced on CREATE should still fit on the next turn.
+export const SUBJECT_LIMIT = 36;
+const words = new Intl.Segmenter('und', { granularity: 'word' });
 /** Public routing labels are intentionally lossy. Never send a path, address, number, code,
  * pasted message, or the raw fallback title (it can be a copy of the whole first request). */
-export function routingLabel(text, limit = 36) {
-    return redactRoutingText(text)
+export function routingLabel(text, limit = SUBJECT_LIMIT) {
+    const label = redactRoutingText(text)
         .replace(/https?:\/\/\S+|(?:[a-z]:)?[\\/][^\s，。]+|\[REDACTED[^\]]*]/gi, ' ')
         .replace(/(?:[0-9一二三四五六七八九十〇零]{2,4}\s*年\s*)?[0-9一二三四五六七八九十]{1,3}\s*月\s*[0-9一二三四五六七八九十]{1,3}\s*[日号]?(?:\s*[至到–—-]\s*[0-9一二三四五六七八九十]{1,3}\s*[日号]?)?/g, ' ')
         .replace(/[一二三四五六七八九十两百千万亿零]*[百千万亿][一二三四五六七八九十两百千万亿零]*[元块]?/g, ' ')
         .replace(/[#A-Za-z0-9_.\-]*\d[#A-Za-z0-9_.\-]*|#[a-f]{3,8}\b|[a-z_-]{21,}/gi, ' ')
-        .replace(/["“”‘’「」]/g, '').replace(/\s+/g, ' ').trim().slice(0, limit);
+        .replace(/["“”‘’「」]/g, '').replace(/\s+/g, ' ').trim();
+    if (label.length <= limit)
+        return label;
+    // Don't cut a word or a combining sequence in two.
+    const end = words.segment(label).containing(limit)?.index ?? limit;
+    return label.slice(0, end).trim();
+}
+/** Compare exactly the subject that a future classification would see. */
+function subjectOf(title) {
+    const first = title.split(/[，。！？,?!；;\n]/, 1)[0];
+    return first.length <= SUBJECT_LIMIT ? routingLabel(first) : '';
+}
+export function copiesRequest(title, text) {
+    const key = (s) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+    const subject = key(subjectOf(title));
+    const message = key(routingLabel(text.slice(0, 2000), 2000));
+    return !subject || message.startsWith(subject);
 }
 /** There is no routing decision on an empty catalog. Derive a small local label,
  * skipping generic openings and sensitive values instead of copying the whole request. */
@@ -90,10 +109,9 @@ export function routingView(input) {
         const hidden = input.maskedTopics?.has(context.id);
         const keywords = sharedWords(text, terms, [context.title, context.summary, context.lastState,
             ...context.entities, ...context.keywords].join(' '));
-        const subject = context.title.split(/[，。！？,?!；;\n]/, 1)[0];
-        const title = hidden || subject.length > 36 ? '' : routingLabel(subject);
+        const title = hidden || context.localTitle ? '' : subjectOf(context.title);
         const project = !hidden && context.project && text.toLowerCase().includes(context.project.toLowerCase()) ? routingLabel(context.project) : undefined;
-        return { id: context.id, title: title || keywords.join(' ') || '…', summary: '', lastState: '', entities: [], keywords,
+        return { id: context.id, title: title || '…', summary: '', lastState: '', entities: [], keywords,
             ...(project ? { project } : {}), ...(context.activity ? { activity: context.activity } : {}), ...(context.status ? { status: context.status } : {}) };
     });
     const lookup = new Map(contexts.map(topic => [topic.id, topic]));

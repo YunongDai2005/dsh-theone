@@ -299,11 +299,15 @@ let ContextStore = (() => {
             return this.db.prepare('SELECT gateway_id FROM gateway_sessions WHERE gateway_key = ? ORDER BY rowid').all(gatewayKey).map(row => String(row.gateway_id));
         }
         db;
+        attachmentOrigins = new Map();
         learningJournal;
+        /** Even an unused installation has a catalog. Check before creating the schema. */
+        createdCatalog;
         constructor(path) {
             if (path !== ':memory:')
                 mkdirSync(dirname(path), { recursive: true });
             this.db = openDatabase(path, 5000);
+            this.createdCatalog = !this.db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'contexts'").get();
             this.db.exec(`
       PRAGMA foreign_keys = ON;
       CREATE TABLE IF NOT EXISTS topic_groups (
@@ -473,6 +477,17 @@ let ContextStore = (() => {
         WHERE json_extract(journal, '$.index.row.status') IN ('ready', 'failed', 'skipped')
           AND json_type(journal, '$.index.sessionId') = 'text';
     `);
+            // Earlier releases put a bare file's name in the title. Use its actual
+            // creation record, never a filename pattern or an edited title. Do not
+            // mutate the user's catalog or its undo journal on upgrade.
+            for (const row of this.db.prepare(`SELECT json_extract(decision, '$.contextId') AS id,
+      json_extract(decision, '$.title') AS title FROM routing_events
+      WHERE decision LIKE '%attachment-only%' AND json_valid(decision)
+      AND json_extract(decision, '$.action') = 'CREATE'
+      AND json_extract(decision, '$.reason') = 'attachment-only'`).all()) {
+                if (typeof row.id === 'string' && typeof row.title === 'string')
+                    this.attachmentOrigins.set(row.id, row.title);
+            }
             this.learningJournal = new LearningJournal(this.db, stream => this.learningSnapshot(stream), (stream, snapshot) => this.restoreLearning(stream, snapshot), (kind, args) => {
                 if (!['learnLink', 'setManualLink', 'markSeen'].includes(kind) && !this.contexts().some(topic => topic.id === args[0]))
                     return;
@@ -516,10 +531,12 @@ let ContextStore = (() => {
             }
         }
         contexts() {
-            return this.db.prepare('SELECT * FROM contexts ORDER BY id').all().map(row => ({
-                ...JSON.parse(String(row.descriptor)),
-                workingSessionId: String(row.working_session_id),
-            }));
+            return this.db.prepare('SELECT * FROM contexts ORDER BY id').all().map(row => {
+                const descriptor = JSON.parse(String(row.descriptor));
+                if (this.attachmentOrigins.get(descriptor.id) === descriptor.title)
+                    descriptor.localTitle = true;
+                return { ...descriptor, workingSessionId: String(row.working_session_id) };
+            });
         }
         /** Context ids, newest first. contexts() is ordered by id, and generated ids are random. */
         contextIdsByRecency() {
@@ -644,7 +661,7 @@ let ContextStore = (() => {
             const topics = this.contexts(), names = this.names();
             return [...pair].sort().flatMap(id => {
                 const topic = topics.find(item => item.id === id);
-                return topic ? [mergeVetTopic({ id, title: topic.title, summary: routingSummary(topic.summary, this.settled(id), this.openItems(id)),
+                return topic ? [mergeVetTopic({ id, title: topic.localTitle ? '…' : topic.title, summary: routingSummary(topic.summary, this.settled(id), this.openItems(id)),
                         entities: [...topic.entities, ...names.get(id) ?? []] })] : [];
             });
         }
@@ -866,6 +883,7 @@ let ContextStore = (() => {
                     const stated = existing && this.db.prepare('SELECT 1 FROM context_state_updates WHERE context_id = ? LIMIT 1').get(id);
                     const summarized = existing && this.db.prepare('SELECT 1 FROM context_summary_updates WHERE context_id = ? LIMIT 1').get(id);
                     const descriptor = { id, title: existing?.title ?? topic.title,
+                        ...(existing?.localTitle ? { localTitle: true } : {}),
                         ...(existing?.label ? { label: existing.label } : {}),
                         summary: summarized ? existing.summary : topic.summary, entities: topic.entities, keywords: topic.keywords,
                         lastState: stated ? existing.lastState : topic.lastState, ...(stated && existing.progress ? { progress: existing.progress } : {}) };
@@ -1162,6 +1180,7 @@ let ContextStore = (() => {
             const label = normalizeTopicLabel(proposed.label);
             const context = {
                 id: randomUUID(), title: proposed.title, summary: '新话题，尚无历史摘要。',
+                ...(proposed.localTitle || proposed.reason === 'attachment-only' ? { localTitle: true } : {}),
                 ...(label ? { label } : {}),
                 entities: [], keywords: [proposed.title], lastState: '等待首次执行',
             };
@@ -1399,7 +1418,7 @@ let ContextStore = (() => {
             const summary = change.summary?.trim();
             if (summary !== undefined && (!summary || summary.length > 2000))
                 throw new Error('Invalid topic summary');
-            this.writeDescriptor({ ...context, ...(title ? { title, ...(title !== context.title ? { label: undefined } : {}) } : {}), ...(summary ? { summary } : {}) });
+            this.writeDescriptor({ ...context, ...(title ? { title, ...(title !== context.title ? { label: undefined, localTitle: undefined } : {}) } : {}), ...(summary ? { summary } : {}) });
             // A hand-written summary is kept like a compaction summary: re-indexing will not overwrite it.
             if (summary)
                 this.db.prepare("INSERT OR REPLACE INTO context_summary_updates(context_id, session_id, summary_seq, end_seq, summary) VALUES (?, 'user', 0, 0, ?)").run(contextId, summary);

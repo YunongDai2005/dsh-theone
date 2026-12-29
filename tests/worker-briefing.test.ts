@@ -160,7 +160,8 @@ test('misroute hints remain separate when the unchanged briefing survives exclus
   const added = worker().session.snapshotEvents().slice(offset)
   assert.equal(full(added).length, 0)
   assert.equal(recalls(added).length, 1)
-  assert.match(textOf(recalls(added)[0]), /已经转给「论文」处理/)
+  assert.match(textOf(recalls(added)[0]), /已经转到其他话题/)
+  assert.doesNotMatch(textOf(recalls(added)[0]), /论文/)
   assert.doesNotMatch(textOf(recalls(added)[0]), /Qwen 继续/)
   const next = worker().session.snapshotEvents().length
   await ask(app.gateway, 'Qwen 继续')

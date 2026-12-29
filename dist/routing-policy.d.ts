@@ -12,11 +12,16 @@ export declare function referencesHistory(text: string): boolean;
  * missing model and an unclear "wrong topic" (a correction the user started) still ask.
  */
 export declare function settleUnclear(decision: Decision, text: string, contexts: readonly ContextDescriptor[], currentId?: string): Decision;
+export declare function uniqueTopicTitle(text: string, contexts: ContextDescriptor[]): string;
+export declare function localTopicName(text: string, contexts: ContextDescriptor[]): {
+    title: string;
+    localTitle: true;
+};
 export declare function newIndependentTopic(text: string, contexts: ContextDescriptor[], reason: string): Decision;
-/** Short text may use a fast route only after checking server-owned pending and foreground state. */
+/** A short utterance tells us what the user is doing, not necessarily to which topic. */
+export declare function shortTurnIntent(text: string): 'resume' | 'acknowledge' | 'revision' | 'follow-up' | undefined;
+/** The caller has already checked pending and foreground state. */
 export declare function continuesCurrent(text: string): boolean;
-/** Resume work after an aside; questions about the aside (why/more) are intentionally excluded. */
-export declare function resumesWork(text: string): boolean;
 /**
  * "Wrong topic" said right after a reply: the previous message belonged elsewhere. Returns what
  * follows the phrase (often the right topic, e.g. "分错了，是论文的"), or undefined.

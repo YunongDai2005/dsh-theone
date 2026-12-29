@@ -237,6 +237,7 @@ test('choosing B denies A, shows B in main chat, excludes A history and teaches 
     assert.equal(store.hasFlag(`handback:${result.input.id}`), true)
     const denied = worker.session.snapshotEvents().find(event => event.type === 'tool/result')
     assert.ok(denied?.type === 'tool/result' && JSON.stringify(denied.data).includes('Do not change anything'))
+    assert.ok(!JSON.stringify(denied.data).includes(store.contexts().find(item => item.id === B)!.title))
   } finally { await app.close() }
 })
 
@@ -508,7 +509,7 @@ for (const fallback of ['empty', 'error', 'none', 'unknown-other', 'service-miss
         return fallback === 'unknown-other' ? custom('继续上次那个未知话题') : { answers: [] }
       })
       const fixed = await ask(app.gateway, '分错了')
-      assert.equal(fixed.output, '应该放到哪个话题？可以说「分错了，是 某某 的」，我会把上一条交给它重新处理。')
+      assert.equal(fixed.output, '你刚才指的是哪件事？')
       assert.equal(app.ctx.theone.store.route(fixed.input.id)?.decision.reason, 'correction-unclear')
       assert.equal(app.prompts.length, fallback === 'none' || fallback === 'service-missing' ? 0 : 1)
     } finally { await app.close() }

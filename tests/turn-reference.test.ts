@@ -26,10 +26,34 @@ test('a new draft gets one date range, never the title, destination, amount, or 
     const draft = separateDeliverable('帮我用那几天写条请假消息。', proposed, topics, 'A')
     assert.equal(draft.action, 'CREATE')
     assert.equal(draft.title, '请假消息')
+    assert.equal(draft.localTitle, true)
     assert.equal(draft.label, undefined)
     assert.ok(draft.relatedIds?.includes('A'))
   }
   assert.equal(separateDeliverable('用那几天更新原来的计划', use, topics, 'A'), use)
+})
+
+test('a subject derived from a reference keeps its origin when no artifact name is available', () => {
+  const message = 'Use those dates for the fundraiser'
+  const original: Decision = { action: 'CREATE', title: 'Schedule', reason: 'fresh', relatedIds: ['A'], historyIndependent: false }
+  const draft = separateDeliverable(message, original, topics, 'A')
+  assert.equal(draft.title, message)
+  assert.equal(draft.localTitle, true)
+  assert.equal(draft.historyIndependent, false)
+  const candidate = { ...topic('D', draft.title), localTitle: draft.localTitle }
+  assert.equal(routingPayload({ text: 'Unrelated', contexts: [candidate] }).contexts[0].title, '…')
+})
+
+test('a trailing condition alone cannot authorize copying private data across topics', () => {
+  const lines = [user('7月6日至9日，预算 4900 元。编号 KJ-701。')]
+  for (const text of ['写一张值班通知，就那几天。', '帮我写张请假条，就那几天。', 'Draft a time-off request for those days.',
+    'Make a budget report for those dates.']) {
+    assert.deepEqual(resolveReferences(text, use, lines, topics, allowed), [], text)
+  }
+  for (const text of ['刚才讲完了，写一份预算说明。', '刚才讲完了，写份预算说明。', '那几天聊过什么？', '帮我写一份简单的报告，不要用那几天。', '写张便条，别写那几天。', '上次写的通知有日期吗？',
+    '写一张通知，那几天不行。', '写张通知，那个预算有问题。', '写个预算报告，那个新日期。',
+    'Did we draft a letter for those dates?', 'Draft a request without those dates.', 'Write a budget report for next year.'])
+    assert.deepEqual(resolveReferences(text, use, lines, topics, allowed), [], text)
 })
 
 test('currency and dates are bounded and multilingual. Ambiguity, retraction and secrets stop a lookup', () => {
