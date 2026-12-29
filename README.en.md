@@ -24,7 +24,7 @@
 
 <p align="center"><sub>This demo enables the optional topic bubbles. It uses the real renderer with a sample window and conversation. Bubbles start hidden.</sub></p>
 
-<p align="center"><b>Install:</b> in DSH open <b>Plugins → Add plugin</b>, enter <code>dsh-theone</code> and install. No extra API key.</p>
+<p align="center">In DSH, open <b>Plugins → Add plugin</b> and enter <code>dsh-theone</code>. For this release, enter <code>dsh-theone@0.6.0</code>.<br>No extra API key needed. <a href="#install">Installer picked an older version?</a></p>
 
 <p align="center"><b>Questions or problems?</b> Email <a href="mailto:theone@yulid.org">theone@yulid.org</a> or <a href="https://github.com/YunongDai2005/dsh-theone/issues">open an issue</a>. Chinese-speaking users: QQ group 1080980184.</p>
 
@@ -74,6 +74,8 @@ Right-click **TheOne · Main chat** to open topic workspaces, settings or **Show
 2. Open **Plugins → Add plugin**, enter `dsh-theone`, and install.
 3. Open **TheOne · Main chat** in the sidebar and type. Setup and importing earlier chats are optional.
 
+> **If DSH reports that 0.4.7 is incompatible**, check the version the installer selected. During pnpm’s [default 24-hour waiting period](https://pnpm.io/settings/dependency-resolution#minimumreleaseage), the package name alone can resolve to an older release. Try again after the waiting period or specify `dsh-theone@0.6.0`. In our test, pnpm 12.4.2 recorded a waiting-period exception for that exact version in the current profile. Keep DSH’s compatibility checks enabled.
+
 Supports DSH `0.4.0-rc.1`, `0.3.0-rc.5`, and the 0.2 line starting at `0.2.0-rc.2`. To run the DSH `0.4.0-rc.1` CLI, use Node.js 24.x from 24.22.3 onward, or 26.13.1 or later.
 
 The interface follows DSH’s language setting (English or Simplified Chinese). When an update is available, use the download icon next to TheOne.
@@ -90,7 +92,7 @@ The interface follows DSH’s language setting (English or Simplified Chinese). 
 <details>
 <summary><b>Command line</b></summary>
 
-- npm: `dsh plugin --profile web add dsh-theone --ignore-scripts` (use `desktop` instead of `web` for the desktop app)
+- To install this release from npm, run `dsh plugin --profile web add dsh-theone@0.6.0 --ignore-scripts` (use `desktop` instead of `web` for the desktop app).
 - GitHub (always the latest main): `dsh plugin --profile web add github:YunongDai2005/dsh-theone --ignore-scripts`
 </details>
 

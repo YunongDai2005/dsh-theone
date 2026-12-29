@@ -24,7 +24,7 @@
 
 <p align="center"><sub>图中开启了可选的话题气泡。气泡使用真实组件，窗口和对话是示例。新安装默认收起后台话题，只显示主聊天入口。</sub></p>
 
-<p align="center"><b>安装：</b>DSH 里打开 <b>插件 → 添加插件</b>，填 <code>dsh-theone</code>，点安装。不用另填 API Key。</p>
+<p align="center">在 DSH 的 <b>插件 → 添加插件</b> 里填 <code>dsh-theone</code>。要安装本版，请填 <code>dsh-theone@0.6.0</code>。<br>不需要额外的 API Key。<a href="#安装">安装时选到了旧版？</a></p>
 
 <p align="center"><b>QQ 交流群：1080980184</b><br>装不上、分错了、想要什么功能，进群说一声，作者在群里。</p>
 
@@ -74,6 +74,8 @@
 2. 打开 **插件 → 添加插件**，填 `dsh-theone`，点安装。
 3. 点左侧 **TheOne · 主聊天**，直接输入。设置向导和旧会话整理都可以以后再开。
 
+> **如果 DSH 提示 0.4.7 不兼容**，请核对安装器选中的版本。新版刚发布时，pnpm 的[默认等待期](https://pnpm.io/settings/dependency-resolution#minimumreleaseage)为 24 小时，只填包名可能选到旧版。可以等满 24 小时后重试，或指定 `dsh-theone@0.6.0`。实测 pnpm 12.4.2 会在当前配置档中为这个指定版本记录等待期例外。无需放宽 DSH 的兼容性检查。
+
 支持 DSH `0.4.0-rc.1`、`0.3.0-rc.5` 和从 `0.2.0-rc.2` 起的 0.2 系列。用命令行运行 DSH `0.4.0-rc.1` 时，请选用 Node.js 24.22.3 以上的 24.x 版本，或 26.13.1 及以上版本。
 
 界面跟随 DSH 的语言（简体中文 / English）。有新版本时，点击 TheOne 入口右侧的下载图标即可更新。
@@ -90,7 +92,7 @@
 <details>
 <summary><b>命令行安装</b></summary>
 
-- npm：`dsh plugin --profile web add dsh-theone --ignore-scripts`（桌面端把 `web` 换成 `desktop`）
+- 从 npm 安装本版可运行 `dsh plugin --profile web add dsh-theone@0.6.0 --ignore-scripts`（桌面端把 `web` 换成 `desktop`）
 - GitHub（总是最新的 main）：`dsh plugin --profile web add github:YunongDai2005/dsh-theone --ignore-scripts`
 </details>
 
