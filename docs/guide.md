@@ -46,7 +46,7 @@ This optional view lets you check progress, open sessions, adjust groups or shar
 
 Open DSH Settings and choose **TheOne**, or right-click **TheOne · Main chat** in the sidebar and choose **Settings**. Restart DSH after changing history indexing or experimental settings. Other changes apply when saved.
 
-After an upgrade to 0.6.1, What's New appears once in main chat. Skip it at any point. Your settings stay in place and setup stays closed. To replay it, right-click **TheOne · Main chat** and choose **What's New**. New installations open straight into chat.
+After you upgrade to 0.6.2, the revised What's New appears automatically once in main chat, even if you saw the 0.6.1 tour. Finish or skip it to return to chat with your settings intact. To replay it, right-click **TheOne · Main chat** and choose **What's New**. New installations open straight into chat.
 
 | Setting | What it does |
 | --- | --- |

@@ -24,7 +24,7 @@
 
 <p align="center"><sub>This demo enables the optional topic bubbles. It uses the real renderer with a sample window and conversation. Bubbles start hidden.</sub></p>
 
-<p align="center">In DSH, open <b>Plugins → Add plugin</b> and enter <code>dsh-theone</code>. For this release, enter <code>dsh-theone@0.6.1</code>.<br>No extra API key needed. <a href="#install">Installer picked an older version?</a></p>
+<p align="center">In DSH, open <b>Plugins → Add plugin</b> and enter <code>dsh-theone</code>. For this release, enter <code>dsh-theone@0.6.2</code>.<br>No extra API key needed. <a href="#install">Installer picked an older version?</a></p>
 
 <p align="center"><b>Questions or problems?</b> Email <a href="mailto:theone@yulid.org">theone@yulid.org</a> or <a href="https://github.com/YunongDai2005/dsh-theone/issues">open an issue</a>. Chinese-speaking users: QQ group 1080980184.</p>
 
@@ -74,7 +74,7 @@ Right-click **TheOne · Main chat** to open topic workspaces, settings or **Show
 2. Open **Plugins → Add plugin**, enter `dsh-theone`, and install.
 3. Open **TheOne · Main chat** in the sidebar and type. Setup and importing earlier chats are optional.
 
-> **If DSH reports that 0.4.7 is incompatible**, check the version the installer selected. During pnpm’s [default 24-hour waiting period](https://pnpm.io/settings/dependency-resolution#minimumreleaseage), the package name alone can resolve to an older release. Try again after the waiting period or specify `dsh-theone@0.6.1`. In our test, pnpm 12.4.2 recorded a waiting-period exception for that exact version in the current profile. Keep DSH’s compatibility checks enabled.
+> **If DSH reports that 0.4.7 is incompatible**, check the version the installer selected. During pnpm’s [default 24-hour waiting period](https://pnpm.io/settings/dependency-resolution#minimumreleaseage), the package name alone can resolve to an older release. Try again after the waiting period or specify `dsh-theone@0.6.2`. In our test, pnpm 12.4.2 recorded a waiting-period exception for that exact version in the current profile. Keep DSH’s compatibility checks enabled.
 
 Supports DSH `0.4.0-rc.2`, `0.4.0-rc.1`, `0.3.0-rc.5`, and the 0.2 line starting at `0.2.0-rc.2`. To run the DSH `0.4.0-rc.2` CLI, use Node.js 24.x from 24.22.3 onward, or 26.13.1 or later.
 
@@ -92,7 +92,7 @@ The interface follows DSH’s language setting (English or Simplified Chinese). 
 <details>
 <summary><b>Command line</b></summary>
 
-- To install this release from npm, run `dsh plugin --profile web add dsh-theone@0.6.1 --ignore-scripts` (use `desktop` instead of `web` for the desktop app).
+- To install this release from npm, run `dsh plugin --profile web add dsh-theone@0.6.2 --ignore-scripts` (use `desktop` instead of `web` for the desktop app).
 - GitHub (always the latest main): `dsh plugin --profile web add github:YunongDai2005/dsh-theone --ignore-scripts`
 </details>
 
@@ -154,12 +154,14 @@ No. Organising old chats needs your consent first, and it only reads. Uninstall 
 Yes, experimentally: bind WeChat, Telegram or iMessage in TheOne's settings, and messages from your phone are routed and worked on just like typing in main chat, with replies sent back. Your computer and DSH need to be running. See [from your phone](https://github.com/YunongDai2005/dsh-theone/blob/main/docs/guide.md#from-your-phone-experimental).
 
 **Why is an npm release missing from the update menu?**<br>
-For npm installations, TheOne’s updater waits 24 hours after publication. If the plugin manager still shows an older build, enter `dsh-theone@0.6.1` to look up that version. If the installer reports that the release is too new, try again when its waiting period ends. Restart DSH if TheOne doesn’t appear after installation.
+For npm installations, TheOne’s updater waits 24 hours after publication. If the plugin manager still shows an older build, enter `dsh-theone@0.6.2` to look up that version. If the installer reports that the release is too new, try again when its waiting period ends. Restart DSH if TheOne doesn’t appear after installation.
 
 **How do I report a problem?**<br>
 Use Feedback at the bottom of Topic workspaces: it includes the version and diagnostics (no chat content), and you see everything before it is sent. Or email [theone@yulid.org](mailto:theone@yulid.org).
 
 ## Recent changes
+
+[**0.6.2**](https://github.com/YunongDai2005/dsh-theone/releases/tag/v0.6.2) redesigns What's New with four short animations. The tour appears once after you upgrade, even if you saw it in 0.6.1. Finish or skip it to return to chat with your settings intact.
 
 [**0.6.1**](https://github.com/YunongDai2005/dsh-theone/releases/tag/v0.6.1) supports DSH 0.4.0-rc.2. After two reading lists, ask “What came after Dune?” TheOne can use the title to find the right list. What's New appears once in main chat after an upgrade. Skip it or replay it from the entry’s right-click menu.
 

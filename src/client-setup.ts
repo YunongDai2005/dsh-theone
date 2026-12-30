@@ -90,7 +90,7 @@ export async function openSetup({ t, cellFrame, signal, onClose, newsOnly = fals
   /** One change per page, in the same frame as a question: picture, name, a sentence or two, its own row of dots. */
   const newsDots = (at: number) => `<div class="theone-setup-dots" aria-hidden="true">${news.map((_, i) => `<i data-on="${i === at}"></i>`).join('')}</div>`
   const newsPage = (key: typeof news[number], index: number, button: string) => `<div class="theone-setup-hero theone-setup-hero-big">${newsPictures[key]}</div>
-    <h2 class="theone-setup-title">${escape(t(`setup.new.${key}`))}</h2><p class="theone-setup-body">${escape(t(`setup.new.${key}Hint`))}</p>
+    <h2 class="theone-setup-title">${escape(t(`setup.new.${key}`))}</h2><p class="theone-setup-body">${multiline(t(`setup.new.${key}Hint`))}</p>
     <div class="theone-setup-space"></div>${newsDots(index)}${button}`
   const next = (label: string) => `<button type="button" class="theone-setup-go" data-next>${escape(label)}${arrow}</button>`
   // Mutually exclusive: finishing or skipping the tour simply returns to DSH.
@@ -277,6 +277,7 @@ export const setupCss = `
 .theone-setup-welcome{font-size:30px}
 .theone-setup-brand{color:var(--s-ac)}.theone-setup-brand span{font-weight:400;font-size:.78em;color:var(--s-mu);margin-right:1px}
 .theone-setup-body{font-size:14px;line-height:1.7;color:var(--s-mu);text-align:center;margin:0 0 22px;text-wrap:pretty}
+.theone-setup[data-whats-new] .theone-setup-body{text-wrap:balance}
 .theone-setup-options{display:grid;gap:10px;width:100%}
 .theone-setup-option{all:unset;box-sizing:border-box;cursor:pointer;border-radius:12px;border:1px solid var(--s-neutral);padding:13px 6px 11px;display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--s-mu);font-size:13px;line-height:18px;transition:border-color .2s,background .2s,color .2s}
 .theone-setup-option svg{width:40px;height:26px;transition:color .2s}

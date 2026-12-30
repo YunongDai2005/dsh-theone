@@ -24,7 +24,7 @@
 
 <p align="center"><sub>图中开启了可选的话题气泡。气泡使用真实组件，窗口和对话是示例。新安装默认收起后台话题，只显示主聊天入口。</sub></p>
 
-<p align="center">在 DSH 的 <b>插件 → 添加插件</b> 里填 <code>dsh-theone</code>。要安装本版，请填 <code>dsh-theone@0.6.1</code>。<br>不需要额外的 API Key。<a href="#安装">安装时选到了旧版？</a></p>
+<p align="center">在 DSH 的 <b>插件 → 添加插件</b> 里填 <code>dsh-theone</code>。要安装本版，请填 <code>dsh-theone@0.6.2</code>。<br>不需要额外的 API Key。<a href="#安装">安装时选到了旧版？</a></p>
 
 <p align="center"><b>QQ 交流群：1080980184</b><br>装不上、分错了、想要什么功能，进群说一声，作者在群里。</p>
 
@@ -74,7 +74,7 @@
 2. 打开 **插件 → 添加插件**，填 `dsh-theone`，点安装。
 3. 点左侧 **TheOne · 主聊天**，直接输入。设置向导和旧会话整理都可以以后再开。
 
-> **如果 DSH 提示 0.4.7 不兼容**，请核对安装器选中的版本。新版刚发布时，pnpm 的[默认等待期](https://pnpm.io/settings/dependency-resolution#minimumreleaseage)为 24 小时，只填包名可能选到旧版。可以等满 24 小时后重试，或指定 `dsh-theone@0.6.1`。实测 pnpm 12.4.2 会在当前配置档中为这个指定版本记录等待期例外。无需放宽 DSH 的兼容性检查。
+> **如果 DSH 提示 0.4.7 不兼容**，请核对安装器选中的版本。新版刚发布时，pnpm 的[默认等待期](https://pnpm.io/settings/dependency-resolution#minimumreleaseage)为 24 小时，只填包名可能选到旧版。可以等满 24 小时后重试，或指定 `dsh-theone@0.6.2`。实测 pnpm 12.4.2 会在当前配置档中为这个指定版本记录等待期例外。无需放宽 DSH 的兼容性检查。
 
 支持 DSH `0.4.0-rc.2`、`0.4.0-rc.1`、`0.3.0-rc.5` 和从 `0.2.0-rc.2` 起的 0.2 系列。用命令行运行 DSH `0.4.0-rc.2` 时，请选用 Node.js 24.22.3 以上的 24.x 版本，或 26.13.1 及以上版本。
 
@@ -92,7 +92,7 @@
 <details>
 <summary><b>命令行安装</b></summary>
 
-- 从 npm 安装本版可运行 `dsh plugin --profile web add dsh-theone@0.6.1 --ignore-scripts`（桌面端把 `web` 换成 `desktop`）
+- 从 npm 安装本版可运行 `dsh plugin --profile web add dsh-theone@0.6.2 --ignore-scripts`（桌面端把 `web` 换成 `desktop`）
 - GitHub（总是最新的 main）：`dsh plugin --profile web add github:YunongDai2005/dsh-theone --ignore-scripts`
 </details>
 
@@ -154,12 +154,14 @@
 可以（实验功能）：在 TheOne 设置里绑定微信、Telegram 或 iMessage，手机上发的消息和在主聊天里打字一样分到话题、在后台干活，回复发回手机。电脑和 DSH 要开着。详见[在手机上用](https://github.com/YunongDai2005/dsh-theone/blob/main/docs/guide.zh.md#在手机上用实验功能)。
 
 **npm 已有新版，为什么还没看到更新？**<br>
-从 npm 安装时，TheOne 的更新检查会等版本发布满 24 小时。若插件管理器暂时只显示旧版，可输入完整包名 `dsh-theone@0.6.1` 查看该版本。若安装器提示版本太新，请等到提示的时间再试。装完左侧没看到 TheOne，重启一下 DSH。
+从 npm 安装时，TheOne 的更新检查会等版本发布满 24 小时。若插件管理器暂时只显示旧版，可输入完整包名 `dsh-theone@0.6.2` 查看该版本。若安装器提示版本太新，请等到提示的时间再试。装完左侧没看到 TheOne，重启一下 DSH。
 
 **遇到问题怎么反馈？**<br>
 在话题工作区页面底部点「反馈」，会带上版本和诊断信息（不含聊天内容），发送前能看到全部内容。也可以进 QQ 群 1080980184，或者发邮件到 [theone@yulid.org](mailto:theone@yulid.org)。
 
 ## 最近更新
+
+[**0.6.2**](https://github.com/YunongDai2005/dsh-theone/releases/tag/v0.6.2) 重做了新版介绍。四段细胞动效演示追问、找回话题、补发文件和叫停修改。看过 0.6.1 的用户升级后也会看到一次。看完或跳过直接回到聊天，原设置保留。
 
 [**0.6.1**](https://github.com/YunongDai2005/dsh-theone/releases/tag/v0.6.1) 支持 DSH 0.4.0-rc.2。聊过两份书单，再问「《沙丘》下面那本叫什么？」，TheOne 会用书名找对应的那份。升级后首次打开主聊天会单独展示一次新版介绍，可跳过，也可右键主聊天重看。
 

@@ -444,7 +444,7 @@ function createFoam(options) {
   let pop = null;
   const cells = [], ves = [];
   let links = /* @__PURE__ */ new Map(), bonds = [];
-  let rail = !!options.rail, sz = rail ? MINI : 1, height = 8, heightTarget = -1, heightV = 0, pulse = 0, folded = 0, uid = 0, first = true;
+  let rail = !!options.rail, sz = rail ? MINI : 1, height = 8, heightTarget = -1, heightV = 0, pulse = 0, folded = 0, uid = 0, first2 = true;
   let L = { x: 0, y: 0 }, ptr = null;
   let drag = null;
   let model = { topics: [] };
@@ -784,7 +784,7 @@ function createFoam(options) {
       seen.add(topic.id);
       let c = byId(topic.id);
       if (!c && gone.has(topic.id)) continue;
-      if (!c) c = revive(topic.id) ?? makeCell(topic.id, topic.title, !first && !reduced());
+      if (!c) c = revive(topic.id) ?? makeCell(topic.id, topic.title, !first2 && !reduced());
       const was = c.state;
       c.title = topic.title;
       c.short = topic.label;
@@ -819,7 +819,7 @@ function createFoam(options) {
     }
     bonds = (model.pendingMerges ?? []).map((m) => [byId(m.id), byId(m.into)]).filter((b) => !!b[0] && !!b[1]);
     syncDups();
-    first = false;
+    first2 = false;
     syncList();
     syncEntry();
     if (pop?.kind === "detail") renderDetail();
@@ -1524,8 +1524,8 @@ function createFoam(options) {
     for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
       if (c.g.contains(el)) continue;
       const mark = options.mark();
-      const card = mark?.closest("button");
-      if (card?.contains(el)) return { kind: "main" };
+      const card2 = mark?.closest("button");
+      if (card2?.contains(el)) return { kind: "main" };
       const g = el.closest(".theone-cell"), o = g && (cellAt(e.clientX, e.clientY, c, true) ?? cells.find((x) => x.g === g && x.mode === "live" && x.kind === "topic"));
       if (o && o !== c) {
         if (rail) continue;
@@ -2812,97 +2812,102 @@ var halloween = (now2 = /* @__PURE__ */ new Date()) => now2.getMonth() === 9 && 
 
 // src/client-tour.ts
 var ring = (x, y, r, attributes = "") => `<g class="theone-setup-a" ${attributes}><circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="currentColor" stroke-width="${Math.max(1.4, r * 0.16)}"/><circle cx="${x}" cy="${y}" r="${r * 0.34}" fill="currentColor"/></g>`;
-var picture = (art) => `<svg class="theone-tour" viewBox="0 0 220 110" fill="none" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round">${art}</svg>`;
-var ink = 'stroke="currentColor" stroke-width="1.7"';
-var line = (x, y, w, h3 = 5) => `<rect x="${x}" y="${y}" width="${w}" height="${h3}" rx="${h3 / 2}" fill="currentColor" opacity=".28"/>`;
-var glow = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="currentColor" opacity=".10"/>`;
-var route = (path2) => `<path d="${path2}" stroke="currentColor" stroke-width="1.5" opacity=".36" stroke-dasharray=".3 4.5"/>`;
-var bead = (path2) => `${route(path2)}<path class="theone-tour-bead" d="${path2}" pathLength="100" stroke="currentColor" stroke-width="7" stroke-dasharray=".05 110" opacity="0"/>`;
-var paper = (x, y) => `<g transform="translate(${x} ${y})" ${ink}>
-  <path d="M6 0h29l15 15v45a6 6 0 0 1-6 6H6a6 6 0 0 1-6-6V6a6 6 0 0 1 6-6Z" opacity=".72"/>
-  <path d="M35 0v11a4 4 0 0 0 4 4h11" opacity=".52"/></g>`;
-var bookList = (x, earlier) => `<g transform="translate(${x} 40)">
-  <rect x="0" y="0" width="74" height="61" rx="9" ${ink} opacity=".55"/>
-  ${[15, 31, 47].map((y, i) => `<circle cx="13" cy="${y}" r="2.1" fill="currentColor" opacity=".5"/>
-    ${line(22, y - 2.5, [39, 29, 43][i])}`).join("")}
-  ${earlier ? `<g class="theone-tour-match">
-    <rect x="19" y="9" width="45" height="12" rx="6" fill="currentColor" opacity=".14"/>
-    <path d="M24 15h35" ${ink}/></g>
-    <g class="theone-tour-found">${ring(13, 31, 6)}<path d="M24 31h25" ${ink}/></g>` : ""}
-</g>`;
+var card = `<g class="theone-setup-a"><rect x="44" y="2" width="132" height="24" rx="8" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".5"/>${ring(58, 14, 5.5)}<rect x="70" y="10.5" width="44" height="7" rx="3.5" fill="currentColor" opacity=".25"/></g>`;
+var halo = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="currentColor" opacity=".12"/>`;
+var scene = (name, art) => `<svg class="theone-tour theone-tour-${name}" viewBox="0 0 220 110" fill="none" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round">${art}</svg>`;
+var route = (path2) => `<path d="${path2}" stroke="currentColor" stroke-width="1.4" stroke-dasharray="1.5 4.5" opacity=".35"/>`;
+var line = (x, y, w, h3 = 6) => `<rect x="${x}" y="${y}" width="${w}" height="${h3}" rx="${h3 / 2}" fill="currentColor"/>`;
+var paper = `<g stroke="currentColor" stroke-width="var(--theone-paper-weight,2)" fill="var(--s-bg)">
+  <path d="M6 0h29l15 15v45a6 6 0 0 1-6 6H6a6 6 0 0 1-6-6V6a6 6 0 0 1 6-6Z"/>
+  <path d="M35 0v11a4 4 0 0 0 4 4h11"/></g>
+  <g opacity=".42">${line(10, 22, 19, 4)}${line(10, 32, 30, 4)}${line(10, 42, 24, 4)}</g>`;
+var message = (path2, when) => `<path class="theone-tour-${when}" d="${path2}" pathLength="100" stroke="currentColor" stroke-width="7" stroke-dasharray=".01 110" opacity="0"/>`;
+var first = "M60 29Q62 53 82 62";
+var aside = "M66 29Q101 31 117 43";
+var delivery = "M50 48C80 18 112 18 137 37";
 var newsPictures = {
-  // The previous paragraph remains above the request. The reply below contracts.
-  follow: picture(`${ring(31, 22, 10)}${line(53, 12, 105)}${line(53, 23, 90)}${line(53, 34, 53)}
-    ${route("M31 40V72")}
-    <g class="theone-tour-prompt">
-      <rect x="125" y="46" width="70" height="23" rx="11.5" fill="currentColor" opacity=".12"/>
-      <path d="M143 57.5h12m-4-4 4 4-4 4m26-4h-12m4-4-4 4 4 4" ${ink}/>
-    </g>
-    <g class="theone-tour-reply">${glow(31, 90, 16)}${ring(31, 90, 10)}
-      <g class="theone-tour-shorten">${line(53, 82, 105)}${line(53, 93, 72)}</g>
-    </g>`),
-  // A side trip to the weather, then the ending of the report is revised.
-  resume: picture(`${ring(25, 71, 12)}${route("M60 71H136")}
-    ${bead("M43 71H60C79 71 80 43 98 43S117 71 136 71H150")}
-    <g class="theone-tour-sun">${glow(98, 22, 19)}
-      <circle cx="98" cy="22" r="8" ${ink}/>
-      <path d="M98 6v4m0 24v4M82 22h4m24 0h4M86.7 10.7l2.8 2.8m17 17 2.8 2.8m0-22.6-2.8 2.8m-17 17-2.8 2.8" ${ink}/>
-    </g>
-    ${paper(157, 36)}${line(166, 54, 19, 4)}${line(166, 65, 32, 4)}${line(166, 75, 27, 4)}
-    <rect class="theone-tour-write" x="166" y="85" width="30" height="4" rx="2" fill="currentColor"/>
-  `),
-  // One detail locates the earlier of two lists. The answer is on the next line.
-  detail: picture(`${bookList(21, true)}${bookList(125, false)}
-    ${bead("M111 18H72Q60 18 60 31V48")}
-    <g class="theone-tour-prompt"><rect x="111" y="6" width="66" height="24" rx="12" fill="currentColor" opacity=".12"/>
-      <path d="M123 18h35" ${ink}/><circle cx="166" cy="18" r="2" fill="currentColor"/></g>`),
-  // The highlighted dates are copied into the letter. The coin stays behind.
-  borrow: picture(`<g ${ink}>
-      <rect x="15" y="14" width="64" height="52" rx="8" opacity=".72"/>
-      <path d="M15 29h64M30 9v10m34-10v10" opacity=".65"/>
-    </g>
-    ${[39, 54].map((y) => [27, 40, 53, 66].map((x) => `<circle cx="${x}" cy="${y}" r="2.3" fill="currentColor" opacity=".32"/>`).join("")).join("")}
-    <rect x="47" y="48" width="25" height="12" rx="6" fill="currentColor" opacity=".7"/>
-    <g opacity=".58"><circle cx="26" cy="88" r="10" ${ink}/><path d="m22 83 4 5 4-5m-8 5h8m-8 3h8m-4-3v6" ${ink}/>
-      ${line(45, 85, 30, 5)}</g>
-    ${route("M87 38Q112 27 137 37")}${paper(146, 18)}
-    ${line(156, 34, 17, 4)}${line(156, 63, 30, 4)}${line(156, 73, 21, 4)}
-    <g class="theone-tour-dates"><rect class="theone-tour-arc" x="156" y="46" width="25" height="11" rx="5.5" fill="currentColor" opacity=".78"/></g>`)
+  // One main chat. Two destinations. The third message returns to the first.
+  resume: scene("resume", `${card}${route(first)}${route(aside)}
+    <g class="theone-tour-home">${halo(100, 67, 23)}${ring(100, 67, 17)}</g>
+    <g class="theone-tour-aside">${halo(126, 52, 17)}${ring(126, 52, 12)}</g>
+    <g opacity=".56">${ring(114, 92, 11)}${ring(76, 80, 10)}</g>
+    <g opacity=".38">${ring(137, 73, 8)}${ring(151, 55, 7.5)}</g>
+    ${message(first, "first")}${message(aside, "second")}${message(first, "third")}`),
+  // A phrase from the question lights up in the earlier of two replies.
+  // Its owner lights up too, even though the other reply is more recent.
+  detail: scene("detail", `<g class="theone-tour-owner">${halo(36, 24, 18)}${ring(36, 24, 12)}</g>
+    <g opacity=".5">${ring(36, 59, 10)}</g>
+    <path d="M64 6v98" stroke="currentColor" stroke-width="1.2" opacity=".2"/>
+    <g opacity=".23">${line(80, 14, 78)}${line(80, 26, 54)}
+      ${line(80, 49, 106)}${line(80, 61, 68)}</g>
+    <g class="theone-tour-match">${line(110, 14, 28)}</g>
+    <g class="theone-tour-question"><g opacity=".17">${line(124, 81, 80, 23)}</g>
+      ${line(139, 90, 28, 5)}<g opacity=".38">${line(172, 90, 17, 5)}</g></g>`),
+  // The original send / catch gesture. The parcel is the attachment itself.
+  file: scene("file", `<g class="theone-tour-send">${ring(34, 56, 15)}</g>
+    ${route(delivery)}
+    <g class="theone-tour-catch">${halo(150, 38, 19)}${ring(150, 38, 13)}</g>
+    <g opacity=".7">${ring(151, 66, 12)}</g><g opacity=".45">${ring(174, 49, 10)}${ring(128, 59, 8)}</g>
+    <g transform="translate(50 48)"><g class="theone-tour-file-flight" style="--theone-paper-weight:2.8">
+      <g transform="scale(.48) translate(-25 -33)">${paper}</g>
+    </g></g>`),
+  // A pending edit stops short of the document. Nothing is rewound.
+  hold: scene("hold", `<g opacity=".45">${ring(28, 71, 9)}${ring(48, 82, 10)}</g>
+    ${halo(47, 51, 20)}${ring(47, 51, 14)}${route("M65 51H146")}
+    <g transform="translate(152 19)">${paper}</g>
+    <g class="theone-tour-stop">${halo(112, 51, 19)}
+      <g transform="translate(112 51) rotate(90)">${line(-9, -6, 18, 4)}${line(-9, 2, 18, 4)}</g></g>
+    <circle class="theone-tour-pending" cx="86" cy="51" r="4.2" fill="currentColor"/>`)
 };
 var tourCss = `
-.theone-tour-match,.theone-tour-found{transform-box:fill-box;transform-origin:center}
-.theone-tour-shorten,.theone-tour-write{transform-box:fill-box;transform-origin:left center}
-.theone-tour-shorten{transform:scaleX(.58)}
-.theone-tour-write{transform:scaleX(.68)}
-.theone-tour-sun,.theone-tour-dates,.theone-tour-prompt{transform-box:fill-box;transform-origin:center}
+.theone-tour-aside{opacity:.58}
+.theone-tour-file-flight{transform:translate(45.4px,-23.9px)}
+.theone-tour-match{opacity:.8}
 @media(prefers-reduced-motion:no-preference){
-  .theone-tour [class^=theone-tour-]{animation:var(--tour-motion) 4.8s ease-in-out .25s infinite both}
-  .theone-setup-page[inert] .theone-tour [class^=theone-tour-]{animation-play-state:paused}
-  .theone-tour-prompt{--tour-motion:theone-tour-prompt}
-  .theone-tour-reply{--tour-motion:theone-tour-reply}
-  .theone-tour-shorten{--tour-motion:theone-tour-shorten}
-  .theone-tour-sun{--tour-motion:theone-tour-sun}
-  .theone-tour-bead{--tour-motion:theone-tour-bead}
-  .theone-tour-write{--tour-motion:theone-tour-write}
-  .theone-tour-match{--tour-motion:theone-tour-match}
-  .theone-tour-found{--tour-motion:theone-tour-found}
-  .theone-tour-dates{--tour-motion:theone-tour-dates}
-  .theone-tour-arc{--tour-motion:theone-tour-arc}
+  .theone-tour [class^="theone-tour-"]{
+    transform-box:fill-box;transform-origin:center;
+    animation:var(--theone-tour-motion) var(--theone-tour-duration,4.4s) ease-in-out .38s both infinite
+  }
+  .theone-setup-page[inert] .theone-tour [class^="theone-tour-"]{animation-play-state:paused}
+  .theone-tour-resume{--theone-tour-duration:5.4s}
+  .theone-tour-home{--theone-tour-motion:theone-tour-home}
+  .theone-tour-aside{--theone-tour-motion:theone-tour-aside}
+  .theone-tour-first{--theone-tour-motion:theone-tour-first}
+  .theone-tour-second{--theone-tour-motion:theone-tour-second}
+  .theone-tour-third{--theone-tour-motion:theone-tour-third}
+  .theone-tour-owner{--theone-tour-motion:theone-tour-owner}
+  .theone-tour-match{--theone-tour-motion:theone-tour-match}
+  .theone-tour-question{--theone-tour-motion:theone-tour-question}
+  .theone-tour-file{--theone-tour-duration:3.8s}
+  .theone-tour-send{--theone-tour-motion:theone-tour-send}
+  .theone-tour-catch{--theone-tour-motion:theone-tour-catch}
+  .theone-tour-file-flight{--theone-tour-motion:theone-tour-file-flight}
+  .theone-tour-pending{--theone-tour-motion:theone-tour-pending}
+  .theone-tour-stop{--theone-tour-motion:theone-tour-stop}
 }
-@keyframes theone-tour-prompt{0%,100%{opacity:0;transform:translateY(5px)}18%,90%{opacity:1;transform:none}}
-@keyframes theone-tour-reply{0%,22%,100%{opacity:0}35%,89%{opacity:1}}
-@keyframes theone-tour-shorten{0%,40%,100%{transform:scaleX(1)}62%,96%{transform:scaleX(.58)}}
-@keyframes theone-tour-sun{0%,22%,75%,100%{opacity:.5;transform:scale(.9)}41%,55%{opacity:1;transform:scale(1.12)}}
-@keyframes theone-tour-bead{0%,11%{opacity:0;stroke-dashoffset:0}20%{opacity:1}68%{opacity:1}75%,100%{opacity:0;stroke-dashoffset:-100}}
-@keyframes theone-tour-write{0%,57%,100%{transform:scaleX(1);opacity:.28}69%{transform:scaleX(0);opacity:.28}82%,94%{transform:scaleX(.68);opacity:1}}
-@keyframes theone-tour-match{0%,47%,100%{opacity:0}61%,94%{opacity:1}}
-@keyframes theone-tour-found{0%,61%,100%{opacity:0;transform:translateY(-5px)}77%,94%{opacity:1;transform:none}}
-@keyframes theone-tour-dates{0%,15%{opacity:0;transform:translateX(-109px)}22%{opacity:1;transform:translateX(-109px)}72%,90%{opacity:1;transform:none}100%{opacity:0;transform:none}}
-@keyframes theone-tour-arc{0%,22%{transform:translateY(2.5px)}47%{transform:translateY(-19px)}72%,100%{transform:none}}
+@keyframes theone-tour-first{0%{opacity:0;stroke-dashoffset:0}4%,17%{opacity:1}20%,100%{opacity:0;stroke-dashoffset:-100}}
+@keyframes theone-tour-second{0%,30%{opacity:0;stroke-dashoffset:0}34%,47%{opacity:1}50%,100%{opacity:0;stroke-dashoffset:-100}}
+@keyframes theone-tour-third{0%,60%{opacity:0;stroke-dashoffset:0}64%,77%{opacity:1}80%,100%{opacity:0;stroke-dashoffset:-100}}
+@keyframes theone-tour-home{0%,15%,46%,74%,100%{transform:none;opacity:.64}21%,81%{transform:scale(1.1);opacity:1}30%,39%,88%,95%{transform:none;opacity:1}}
+@keyframes theone-tour-aside{0%,46%,75%,100%{transform:none;opacity:.55}51%{transform:scale(1.13);opacity:1}60%,70%{transform:none;opacity:1}}
+@keyframes theone-tour-question{0%,100%{opacity:0;transform:translateY(5px)}18%,88%{opacity:1;transform:none}}
+@keyframes theone-tour-match{0%,22%,100%{opacity:0;transform:scaleX(.35)}40%,86%{opacity:.88;transform:none}}
+@keyframes theone-tour-owner{0%,36%,100%{opacity:.5;transform:none}47%{opacity:1;transform:scale(1.12)}60%,86%{opacity:1;transform:none}}
+@keyframes theone-tour-send{0%,100%{transform:none}8%{transform:scale(1.09)}18%{transform:none}}
+@keyframes theone-tour-catch{0%,70%,100%{transform:none;opacity:.68}80%{transform:scale(1.13);opacity:1}90%,95%{transform:none;opacity:1}}
+@keyframes theone-tour-file-flight{
+  0%{opacity:0;transform:translate(0,0) scale(.3);animation-timing-function:cubic-bezier(.4,0,.8,.5)}
+  14%{opacity:1;transform:translate(13.6px,-11.5px) scale(.86);animation-timing-function:cubic-bezier(.25,.55,.6,1)}
+  35%,51%{opacity:1;transform:translate(45.4px,-23.9px);animation-timing-function:cubic-bezier(.4,0,.75,.45)}
+  68%{opacity:1;transform:translate(71.2px,-20.2px) scale(.86);animation-timing-function:cubic-bezier(.2,.5,.5,1)}
+  79%,100%{opacity:0;transform:translate(92px,-11px) scale(.15)}
+}
+@keyframes theone-tour-pending{0%,100%{opacity:0;transform:translateX(-32px)}14%{opacity:1}44%,84%{opacity:1;transform:none}90%{opacity:0;transform:none}}
+@keyframes theone-tour-stop{0%,26%,100%{opacity:.32;transform:scale(.88)}40%,88%{opacity:1;transform:none}}
 `;
 
 // src/whats-new.ts
-var TOUR_EDITION = "0.6.1";
+var TOUR_EDITION = "0.6.2";
 
 // src/client-setup.ts
 var escape = (text) => text.replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]);
@@ -2970,7 +2975,7 @@ async function openSetup({ t, cellFrame, signal, onClose, newsOnly = false }) {
     <div class="theone-setup-space"></div>${dots(index)}<button type="button" class="theone-setup-go" data-next>${escape(t("setup.continue"))}${arrow}</button>`;
   const newsDots = (at2) => `<div class="theone-setup-dots" aria-hidden="true">${news.map((_, i) => `<i data-on="${i === at2}"></i>`).join("")}</div>`;
   const newsPage = (key, index, button) => `<div class="theone-setup-hero theone-setup-hero-big">${newsPictures[key]}</div>
-    <h2 class="theone-setup-title">${escape(t(`setup.new.${key}`))}</h2><p class="theone-setup-body">${escape(t(`setup.new.${key}Hint`))}</p>
+    <h2 class="theone-setup-title">${escape(t(`setup.new.${key}`))}</h2><p class="theone-setup-body">${multiline(t(`setup.new.${key}Hint`))}</p>
     <div class="theone-setup-space"></div>${newsDots(index)}${button}`;
   const next = (label) => `<button type="button" class="theone-setup-go" data-next>${escape(label)}${arrow}</button>`;
   const pages = newsOnly ? [
@@ -3167,6 +3172,7 @@ var setupCss = `
 .theone-setup-welcome{font-size:30px}
 .theone-setup-brand{color:var(--s-ac)}.theone-setup-brand span{font-weight:400;font-size:.78em;color:var(--s-mu);margin-right:1px}
 .theone-setup-body{font-size:14px;line-height:1.7;color:var(--s-mu);text-align:center;margin:0 0 22px;text-wrap:pretty}
+.theone-setup[data-whats-new] .theone-setup-body{text-wrap:balance}
 .theone-setup-options{display:grid;gap:10px;width:100%}
 .theone-setup-option{all:unset;box-sizing:border-box;cursor:pointer;border-radius:12px;border:1px solid var(--s-neutral);padding:13px 6px 11px;display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--s-mu);font-size:13px;line-height:18px;transition:border-color .2s,background .2s,color .2s}
 .theone-setup-option svg{width:40px;height:26px;transition:color .2s}
@@ -3719,22 +3725,22 @@ var zh = {
   "setup.newMenu": "\u65B0\u7248\u4ECB\u7ECD",
   "setup.newBadge": "\u65B0\u7248\u672C",
   "setup.newTitle": "TheOne \u6709\u54EA\u4E9B\u65B0\u53D8\u5316",
-  "setup.newBody": "\u5728\u4E00\u4E2A\u804A\u5929\u91CC\uFF0C\u60F3\u5230\u54EA\uFF0C\u8BF4\u5230\u54EA\u3002",
+  "setup.newBody": "\u804A\u8FC7\u522B\u7684\uFF0C\u4E5F\u66F4\u5BB9\u6613\u63A5\u4E0A\u539F\u6765\u7684\u8BDD\u9898\u4E86\u3002\n\u82B1\u534A\u5206\u949F\u770B\u770B\u600E\u4E48\u7528\u3002",
   "setup.newGo": "\u770B\u770B",
   "setup.newsLabel": "TheOne \u65B0\u7248\u4ECB\u7ECD",
   "setup.progressNews": "\u529F\u80FD\u4ECB\u7ECD {n}/{total}",
   "setup.progressSetup": "\u8BBE\u7F6E {n}/{total}",
   "setup.newSkip": "\u8DF3\u8FC7",
   "setup.newNext": "\u4E0B\u4E00\u9875",
-  "setup.newDone": "\u77E5\u9053\u4E86",
-  "setup.new.follow": "\u6587\u6848\u521A\u5199\u597D",
-  "setup.new.followHint": "\u300C\u6709\u70B9\u957F\uFF0C\u518D\u77ED\u70B9\u3002\u300D",
-  "setup.new.resume": "\u5199\u5468\u62A5\uFF0C\u987A\u53E3\u95EE\u4E86\u5929\u6C14",
-  "setup.new.resumeHint": "\u300C\u6700\u540E\u4E00\u6BB5\u522B\u90A3\u4E48\u6B63\u5F0F\u3002\u300D",
-  "setup.new.detail": "\u4E24\u4EFD\u4E66\u5355",
-  "setup.new.detailHint": "\u300C\u300A\u6C99\u4E18\u300B\u4E0B\u9762\u90A3\u672C\u53EB\u4EC0\u4E48\uFF1F\u300D",
-  "setup.new.borrow": "\u884C\u7A0B\u5B9A\u4E86",
-  "setup.new.borrowHint": "\u300C\u7528\u90A3\u51E0\u5929\u5199\u5F20\u8BF7\u5047\u6761\u3002\u300D",
+  "setup.newDone": "\u5B8C\u6210",
+  "setup.new.resume": "\u9694\u4E86\u51E0\u53E5\uFF0C\u4E5F\u80FD\u63A5\u7740\u804A",
+  "setup.new.resumeHint": "\u505A\u5B8C\u4E00\u5F20\u8868\uFF0C\u987A\u53E3\u95EE\u4E86\u5929\u6C14\u3002\n\u518D\u8BF4\u300C\u7B2C\u4E09\u5217\u5220\u6389\u300D\uFF0C\u6539\u7684\u8FD8\u662F\u521A\u624D\u90A3\u5F20\u8868\u3002",
+  "setup.new.detail": "\u56DE\u7B54\u91CC\u7684\u7EC6\u8282\u4E5F\u7B97\u7EBF\u7D22",
+  "setup.new.detailHint": "\u5148\u540E\u8981\u4E86\u4E24\u4EFD\u4E66\u5355\u3002\u518D\u95EE\u8D77\u5176\u4E2D\u4E00\u672C\u4E66\uFF0C\nTheOne \u4F1A\u6309\u4E66\u540D\u627E\u5230\u5BF9\u5E94\u7684\u90A3\u4E00\u4EFD\u3002",
+  "setup.new.file": "\u6587\u4EF6\u53EF\u4EE5\u665A\u70B9\u53D1",
+  "setup.new.fileHint": "\u8BF4\u597D\u8981\u6838\u5BF9\u8D26\u5355\uFF0C\u627E\u5230\u540E\u53EA\u53D1\u6587\u4EF6\u5C31\u884C\u3002\n\u4E2D\u95F4\u804A\u8FC7\u522B\u7684\uFF0C\u4E5F\u4E0D\u7528\u518D\u4EA4\u4EE3\u4E00\u904D\u3002",
+  "setup.new.hold": "\u52A8\u624B\u524D\u53EF\u4EE5\u53EB\u505C",
+  "setup.new.holdHint": "\u8BC6\u522B\u5230\u300C\u5148\u522B\u6539\u300D\u65F6\uFF0C\u540E\u7EED\u4FEE\u6539\u4F1A\u6682\u505C\u3002\n\u5DF2\u7ECF\u53D1\u51FA\u7684\u64CD\u4F5C\u53EF\u80FD\u6765\u4E0D\u53CA\u64A4\u56DE\u3002",
   "setup.doneTitle": "\u4E00\u5207\u5C31\u7EEA",
   "setup.doneBody": "\u73B0\u5728\uFF0C\u76F4\u63A5\u8BF4\u51FA\u4F60\u60F3\u505A\u7684\u4E8B\u5427\u3002\n\u4EE5\u4E0A\u8BBE\u7F6E\u968F\u65F6\u53EF\u4EE5\u5728 TheOne \u8BBE\u7F6E\u4E2D\u66F4\u6539\u3002",
   "setup.apps": "\u8FD8\u53EF\u4EE5\u5728 TheOne \u8BBE\u7F6E\u91CC\u8FDE\u63A5\u5FAE\u4FE1\u3001Telegram \u6216 iMessage\u3002",
@@ -4224,22 +4230,22 @@ var en = {
   "setup.newMenu": "What's New",
   "setup.newBadge": "New version",
   "setup.newTitle": "What's new in TheOne",
-  "setup.newBody": "One chat, wherever the conversation goes.",
+  "setup.newBody": "It\u2019s easier to pick up a topic after a detour.\nTake half a minute to see how it works.",
   "setup.newGo": "Show me",
   "setup.newsLabel": "What's new in TheOne",
   "setup.progressNews": "Tour {n} of {total}",
   "setup.progressSetup": "Setup {n} of {total}",
   "setup.newSkip": "Skip",
   "setup.newNext": "Next",
-  "setup.newDone": "Got it",
-  "setup.new.follow": "The first draft is in",
-  "setup.new.followHint": "\u201CA bit long. Can you trim it?\u201D",
-  "setup.new.resume": "A weather check mid-report",
-  "setup.new.resumeHint": "\u201CMake the last paragraph less formal.\u201D",
-  "setup.new.detail": "Two reading lists",
-  "setup.new.detailHint": "\u201CWhat came after Dune?\u201D",
-  "setup.new.borrow": "Just the trip dates",
-  "setup.new.borrowHint": "\u201CUse those dates to draft a leave request.\u201D",
+  "setup.newDone": "Done",
+  "setup.new.resume": "No need to switch back",
+  "setup.new.resumeHint": "You asked for a table, then checked the weather. Say \u201CDrop the third column\u201D and TheOne goes back to the table.",
+  "setup.new.detail": "Follow up on a detail",
+  "setup.new.detailHint": "Got two reading lists? Mention a book by name and TheOne looks through recent replies for the list it came from.",
+  "setup.new.file": "Send the file later",
+  "setup.new.fileHint": "Asked for help checking a bill? Drop it into main chat when you find it. No need to repeat your request.",
+  "setup.new.hold": "Pause a pending edit",
+  "setup.new.holdHint": "If TheOne recognizes \u201CHold off on that edit\u201D in time, it blocks the change. Actions already sent may still go through.",
   "setup.doneTitle": "You're all set",
   "setup.doneBody": "Now just say what you want to do.\nYou can change these any time in TheOne settings.",
   "setup.apps": "You can also connect WeChat, Telegram or iMessage in TheOne settings.",
@@ -6284,14 +6290,14 @@ function apply(ctx) {
     const backdrop = document.createElement("div");
     backdrop.className = "theone-dialog-backdrop";
     backdrop.setAttribute("translate", "no");
-    const card = document.createElement("div");
-    card.className = "theone-dialog";
-    card.setAttribute("role", "dialog");
-    card.setAttribute("aria-modal", "true");
+    const card2 = document.createElement("div");
+    card2.className = "theone-dialog";
+    card2.setAttribute("role", "dialog");
+    card2.setAttribute("aria-modal", "true");
     const title = document.createElement("h2");
     title.id = "theone-dialog-title";
     title.textContent = t("age.title");
-    card.setAttribute("aria-labelledby", title.id);
+    card2.setAttribute("aria-labelledby", title.id);
     const paragraph = (text, className) => {
       const p = document.createElement("p");
       p.textContent = text;
@@ -6299,8 +6305,8 @@ function apply(ctx) {
       return p;
     };
     const version = status.waiting?.version ?? status.latest ?? "";
-    card.append(title, paragraph(t("age.why", { version })), paragraph(t(status.canExempt ? "age.allowHow" : "age.cannot")));
-    if (status.waiting) card.append(paragraph(t("age.readyAt", { time: new Date(status.waiting.readyAt).toLocaleString(localeSnapshot().active, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) }), "theone-dialog-note"));
+    card2.append(title, paragraph(t("age.why", { version })), paragraph(t(status.canExempt ? "age.allowHow" : "age.cannot")));
+    if (status.waiting) card2.append(paragraph(t("age.readyAt", { time: new Date(status.waiting.readyAt).toLocaleString(localeSnapshot().active, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) }), "theone-dialog-note"));
     const footer = document.createElement("div");
     footer.className = "theone-dialog-actions";
     const button = (text, primary, act) => {
@@ -6328,8 +6334,8 @@ function apply(ctx) {
       setUpdate({ ...status, state: "installing", error: void 0 });
       void readUpdate("POST", { allowFresh: true });
     }) : void 0;
-    card.append(footer);
-    backdrop.append(card);
+    card2.append(footer);
+    backdrop.append(card2);
     backdrop.addEventListener("pointerdown", (event) => {
       if (event.target === backdrop) close();
     });
@@ -6342,14 +6348,14 @@ function apply(ctx) {
     const backdrop = document.createElement("div");
     backdrop.className = "theone-dialog-backdrop";
     backdrop.setAttribute("translate", "no");
-    const card = document.createElement("div");
-    card.className = "theone-dialog theone-feedback";
-    card.setAttribute("role", "dialog");
-    card.setAttribute("aria-modal", "true");
+    const card2 = document.createElement("div");
+    card2.className = "theone-dialog theone-feedback";
+    card2.setAttribute("role", "dialog");
+    card2.setAttribute("aria-modal", "true");
     const title = document.createElement("h2");
     title.id = "theone-feedback-title";
     title.textContent = t(messageId ? "feedback.titleMessage" : "feedback.title");
-    card.setAttribute("aria-labelledby", title.id);
+    card2.setAttribute("aria-labelledby", title.id);
     const intro = document.createElement("p");
     intro.textContent = t("feedback.intro");
     const description = document.createElement("textarea");
@@ -6481,8 +6487,8 @@ function apply(ctx) {
     include.addEventListener("change", () => {
       void load();
     });
-    card.append(title, intro, description, contact, ...messageId ? [includeLabel] : [], preview, privacy, status, footer);
-    backdrop.append(card);
+    card2.append(title, intro, description, contact, ...messageId ? [includeLabel] : [], preview, privacy, status, footer);
+    backdrop.append(card2);
     backdrop.addEventListener("pointerdown", (event) => {
       if (event.target === backdrop && !description.value.trim()) close();
     });
@@ -7561,7 +7567,7 @@ ${body}` }, (0, import_react2.createElement)("strong", null, title), " ", body),
     const [snapshot, setSnapshot] = (0, import_react2.useState)();
     const [draft, setDraft] = (0, import_react2.useState)();
     const [saving, setSaving] = (0, import_react2.useState)(false);
-    const [message, setMessage] = (0, import_react2.useState)();
+    const [message2, setMessage] = (0, import_react2.useState)();
     const saveRequest = (0, import_react2.useRef)();
     (0, import_react2.useEffect)(() => () => saveRequest.current?.abort(), []);
     const [error, setError] = (0, import_react2.useState)(false);
@@ -7741,10 +7747,10 @@ ${body}` }, (0, import_react2.createElement)("strong", null, title), " ", body),
           { className: "theone-settings-footer" },
           (0, import_react2.createElement)(
             "p",
-            { role: message === "settings.saveError" || message === "settings.conflict" || message === "settings.contextsUnreadable" ? "alert" : "status" },
-            message ? t2(message) : dirty ? t2("settings.unsaved") : snapshot.restartRequired ? t2("settings.restart") : ""
+            { role: message2 === "settings.saveError" || message2 === "settings.conflict" || message2 === "settings.contextsUnreadable" ? "alert" : "status" },
+            message2 ? t2(message2) : dirty ? t2("settings.unsaved") : snapshot.restartRequired ? t2("settings.restart") : ""
           ),
-          message === "settings.conflict" ? (0, import_react2.createElement)("button", { type: "button", onClick: () => setAttempt((n) => n + 1) }, t2("settings.reload")) : null,
+          message2 === "settings.conflict" ? (0, import_react2.createElement)("button", { type: "button", onClick: () => setAttempt((n) => n + 1) }, t2("settings.reload")) : null,
           (0, import_react2.createElement)("button", { type: "button", disabled: saving || !dirty, onClick: () => {
             setDraft(snapshot.savedValues);
             setMessage(void 0);
